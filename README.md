@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://agentix-arena-lite.vercel.app"><img src="https://img.shields.io/badge/Open%20the%20app-DBFF4F?style=for-the-badge&labelColor=090B0E&color=DBFF4F&logoColor=090B0E" alt="Open the app"></a>
   &nbsp;
-  <img src="https://img.shields.io/badge/version-0.6.0-14171B?style=for-the-badge&labelColor=090B0E" alt="v0.6.0">
+  <img src="https://img.shields.io/badge/version-0.6.1-14171B?style=for-the-badge&labelColor=090B0E" alt="v0.6.1">
   &nbsp;
   <img src="https://img.shields.io/badge/runs-in%20your%20browser-14171B?style=for-the-badge&labelColor=090B0E" alt="Runs in your browser">
 </p>

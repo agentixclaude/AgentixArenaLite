@@ -5,6 +5,7 @@ import { GROUPS, MOTIFS, MOTIF_CATS, groupById, type MotifId, type MotifCat } fr
 import { withBase, photoAvg, BASE_COLORS, type BaseBg, type BasePhoto } from '../lib/basebg';
 import { drawMotif } from '../lib/motifs';
 import { buildEdit, hashStr, type Word } from '../lib/style';
+import { fixWords } from '../lib/brandfix';
 import { probe, decodeAudio, to16kMono, thumbnail } from '../lib/media';
 import { exportMp4, buildXml, buildSrt, download } from '../lib/export';
 import { saveProject, loadProject, askPersist, type Project } from '../lib/db';
@@ -193,7 +194,9 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       step('read', { status: 'done', p: 1, note: screen.detected ? 'green screen found' : '' });
       const id = crypto.randomUUID();
       audioRef.current = { id, buf };
-      const { words, text } = await transcribe(pcm);
+      const heard = await transcribe(pcm);
+      const { words } = fixWords(heard.words);   // ANIK, UGENTIC, CloneIQ… spelled right in every caption
+      const text = heard.text;
       step('listen', { status: 'done', p: 1, note: `${words.length} words` });
       step('design', { status: 'run' });
       await loadFonts();
