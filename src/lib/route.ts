@@ -15,3 +15,11 @@ export function parseRoute(hash: string): { tab: Tab; sub: MoreSub } {
 }
 
 export const routeHash = (tab: Tab, sub?: MoreSub): string => '#' + tab + (tab === 'more' && sub ? '/' + sub : '');
+
+/** Where the app goes when the editor's stage changes: into the editor, or out of an emptied editor. */
+export function stageTab(stage: string, tab: Tab): Tab | null {
+  if (stage !== 'drop') return 'editor';
+  return tab === 'editor' ? 'projects' : null;
+}
+/** "+ New video" would orphan a video that is still being read and captioned. */
+export const newVideoBlocked = (stage: string): boolean => stage === 'working';

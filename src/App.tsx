@@ -4,7 +4,7 @@ import Projects from './views/Projects';
 import Library from './views/Library';
 import { listProjects } from './lib/db';
 import { currentUser, onAuthChange, signOut, type ProUser } from './lib/auth';
-import { parseRoute, routeHash, type Tab, type MoreSub } from './lib/route';
+import { parseRoute, routeHash, stageTab, newVideoBlocked, type Tab, type MoreSub } from './lib/route';
 import ProLogin from './views/pro/ProLogin';
 import More from './views/More';
 
@@ -38,8 +38,11 @@ export default function App() {
   const setDefaultPack = (id: string) => { setDefaultPackState(id); try { localStorage.setItem('aal.pack', id); } catch { /* private mode */ } };
   const setDefaultCap = (id: string) => { setDefaultCapState(id); try { localStorage.setItem('aal.cap', id); } catch { /* private mode */ } };
   const refresh = () => listProjects().then((l) => setCount(l.length)).catch(() => {});
-  const onStage = (s: Stage) => { setStage(s); if (s !== 'drop') go('editor'); };
-  const newVideo = () => { setNewSignal((n) => n + 1); go('projects'); };
+  const onStage = (s: Stage) => { setStage(s); const to = stageTab(s, route.tab); if (to) go(to); };
+  const newVideo = () => {
+    if (newVideoBlocked(stage)) { toast('Wait for this video to finish, then start a new one.'); return; }
+    setNewSignal((n) => n + 1); go('projects');
+  };
 
   useEffect(() => {
     refresh();

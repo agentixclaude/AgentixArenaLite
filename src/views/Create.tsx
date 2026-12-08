@@ -435,7 +435,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     if (f) upd({ face: f }); else toast('Could not find the face automatically — tap between the eyes instead.');
   };
 
-  const reset = () => { setStage('drop'); setProject(null); setError(''); setExp({ p: 0, running: false }); };
+  const reset = () => { abortRef.current?.abort(); setStage('drop'); setProject(null); setError(''); setExp({ p: 0, running: false }); };
   useEffect(() => { onStage?.(stage); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (newSignal) reset(); }, [newSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 

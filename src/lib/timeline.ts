@@ -12,7 +12,7 @@ export const LAYOUT_NAMES: Record<string, string> = {
 export interface TlShot { key: string; outS: number; outE: number; layout: string; kw: string }
 export interface TlBlock { key: string; leftPct: number; widthPct: number; name: string; kw: string; color: string; showLabel: boolean }
 
-export function timelineBlocks(shots: TlShot[], duration: number, trackPx: number, minLabelPx = 56): TlBlock[] {
+export function timelineBlocks(shots: TlShot[], duration: number, trackPx: number, minLabelPx = 36): TlBlock[] {
   const pct = (s: number) => (duration > 0 ? (s * 100) / duration : 0);
   return shots.map((s) => {
     const widthPct = pct(s.outE - s.outS);
