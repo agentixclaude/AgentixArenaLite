@@ -1,0 +1,17 @@
+// Hash routes for the top bar. No imports, so Node's test runner can load it directly.
+export type Tab = 'projects' | 'editor' | 'library' | 'more';
+export type MoreSub = 'new' | 'help' | 'status' | 'plan' | 'trainer';
+
+const TABS: Tab[] = ['projects', 'editor', 'library', 'more'];
+const SUBS: MoreSub[] = ['new', 'help', 'status', 'plan', 'trainer'];
+
+export function parseRoute(hash: string): { tab: Tab; sub: MoreSub } {
+  const [head, rest] = hash.replace(/^#/, '').split('/');
+  // Old Lite/Pro links: #pro and #pro/plan → Plan Doc, #pro/trainer → Style Trainer.
+  if (head === 'pro') return { tab: 'more', sub: rest === 'trainer' ? 'trainer' : 'plan' };
+  if (!TABS.includes(head as Tab)) return { tab: 'projects', sub: 'new' };
+  const sub = head === 'more' && SUBS.includes(rest as MoreSub) ? (rest as MoreSub) : 'new';
+  return { tab: head as Tab, sub };
+}
+
+export const routeHash = (tab: Tab, sub?: MoreSub): string => '#' + tab + (tab === 'more' && sub ? '/' + sub : '');

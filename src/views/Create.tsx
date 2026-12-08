@@ -44,7 +44,6 @@ const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: 'broll', name: 'B-roll', icon: 'film' }, { id: 'sound', name: 'Sound', icon: 'music' }, { id: 'captions', name: 'Captions', icon: 'captions' },
 ];
 
-type Stage = 'drop' | 'working' | 'editor' | 'relink';
 type StepKey = 'read' | 'model' | 'listen' | 'design';
 interface StepState { status: 'wait' | 'run' | 'done'; p: number; note: string }
 
@@ -64,9 +63,16 @@ const fileSafe = (n: string) => n.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/
 let fontsReady: Promise<unknown> | null = null;
 const loadFonts = () => (fontsReady ??= Promise.all(FONT_LOADS.map((f) => document.fonts.load(f))).catch(() => {}));
 
-interface Props { defaultPack: string; defaultCap: string; openId: string | null; onOpened: () => void; onSaved: () => void; toast: (m: string) => void }
+export type Stage = 'drop' | 'working' | 'editor' | 'relink';
+interface Props {
+  defaultPack: string; defaultCap: string; openId: string | null; onOpened: () => void; onSaved: () => void; toast: (m: string) => void;
+  /** Called whenever the stage changes, so the shell can show upload under Projects and the rest under Editor. */
+  onStage?: (s: Stage) => void;
+  /** Bump to go back to an empty upload (the shell's "+ New video"). */
+  newSignal?: number;
+}
 
-export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast }: Props) {
+export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast, onStage, newSignal }: Props) {
   const [stage, setStage] = useState<Stage>('drop');
   const [over, setOver] = useState(false);
   const [aspect, setAspect] = useState<Aspect>('9:16');
@@ -429,6 +435,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   };
 
   const reset = () => { setStage('drop'); setProject(null); setError(''); setExp({ p: 0, running: false }); };
+  useEffect(() => { onStage?.(stage); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (newSignal) reset(); }, [newSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- views ----------
   if (stage === 'drop') {
