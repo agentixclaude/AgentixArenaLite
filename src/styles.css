@@ -120,7 +120,7 @@ input, select, textarea { font: inherit; color: inherit; }
 .err { background: #2c1c17; border: 1px solid #5a3127; color: #f2c2b5; border-radius: 12px; padding: 14px 16px; margin-top: 16px; line-height: 1.5; }
 
 /* editor */
-.ed { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 26px; align-items: start; }
+.ed { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 26px; align-items: start; }
 .ed-head { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
 .ed-title { font-family: var(--disp); font-weight: 700; font-size: 22px; letter-spacing: -0.02em; background: none; border: 1px solid transparent; border-radius: 8px; padding: 4px 8px; margin-left: -8px; min-width: 0; flex: 1; }
 .ed-title:hover, .ed-title:focus { border-color: var(--line2); outline: none; }
@@ -507,3 +507,13 @@ textarea.input { height: auto; min-height: 120px; padding: 12px 14px; line-heigh
   .status-list li { grid-template-columns: 14px 1fr; }
   .status-list li > span:last-child { grid-column: 2; }
 }
+
+/* ---------- Style tab: four collapsible groups with room to edit ---------- */
+.sgroup { display: flex; flex-direction: column; gap: 16px; }
+.sgroup + .sgroup { margin-top: 22px; }
+.sgroup > summary { list-style: none; display: flex; align-items: center; gap: 8px; cursor: pointer; font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; text-transform: uppercase; color: var(--mute); padding: 4px 2px; user-select: none; }
+.sgroup > summary::-webkit-details-marker { display: none; }
+.sgroup > summary::before { content: ''; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
+.sgroup[open] > summary::before { transform: rotate(45deg); }
+.sgroup > summary:hover { color: var(--ink); }
+.sgroup .card { padding: 18px; }

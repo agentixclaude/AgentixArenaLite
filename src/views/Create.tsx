@@ -604,6 +604,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
 
           {tab === 'style' && (
             <>
+          <details className="sgroup" open>
+            <summary>Look</summary>
           <div className="card">
             <div className="card-h">
               <div className="card-t">Preset</div>
@@ -681,6 +683,21 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
             </div>
           </div>
           <div className="card">
+            <div className="card-h">
+              <div className="card-t">Caption template</div>
+              <button className={'toggle' + (project.captions ? ' on' : '')} onClick={() => upd({ captions: !project.captions })} aria-label="Captions on/off" />
+            </div>
+            <div className="capgrid">
+              <button className={'capchip' + (project.capStyle === 'auto' ? ' on' : '')} onClick={() => upd({ capStyle: 'auto' })}><b>Preset</b><span>{CAPTION_STYLES.find((c) => c.id === pack.capStyle)?.name}</span></button>
+              {CAPTION_STYLES.map((c) => (
+                <button key={c.id} className={'capchip' + (project.capStyle === c.id ? ' on' : '')} onClick={() => upd({ capStyle: c.id })} title={c.note}><b>{c.name}</b><span>{c.note}</span></button>
+              ))}
+            </div>
+          </div>
+          </details>
+          <details className="sgroup" open>
+            <summary>Motion</summary>
+          <div className="card">
             <div className="card-h"><div className="card-t row"><Icon name="sparkles" size={16} /> Motion</div><div className="card-n">{(project.motion ?? 'basic') === 'great' ? 'Great' : 'Basic'}</div></div>
             <div className="seg small">
               <button className={(project.motion ?? 'basic') === 'basic' ? 'on' : ''} onClick={() => upd({ motion: 'basic' })}>Basic</button>
@@ -693,18 +710,9 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
             </div>
             <div className="hint">{TEXT_LAYERS.find((l) => l.id === (project.textLayer ?? 'normal'))?.note}. Only one layer shows each line; the Normal caption stays in the SRT and XML.</div>
           </div>
-          <div className="card">
-            <div className="card-h">
-              <div className="card-t">Caption template</div>
-              <button className={'toggle' + (project.captions ? ' on' : '')} onClick={() => upd({ captions: !project.captions })} aria-label="Captions on/off" />
-            </div>
-            <div className="capgrid">
-              <button className={'capchip' + (project.capStyle === 'auto' ? ' on' : '')} onClick={() => upd({ capStyle: 'auto' })}><b>Preset</b><span>{CAPTION_STYLES.find((c) => c.id === pack.capStyle)?.name}</span></button>
-              {CAPTION_STYLES.map((c) => (
-                <button key={c.id} className={'capchip' + (project.capStyle === c.id ? ' on' : '')} onClick={() => upd({ capStyle: c.id })} title={c.note}><b>{c.name}</b><span>{c.note}</span></button>
-              ))}
-            </div>
-          </div>
+          </details>
+          <details className="sgroup" open>
+            <summary>Subject</summary>
           <div className="card">
             <div className="card-h">
               <div className="card-t row"><Icon name="image" size={16} /> Green screen {project.screen.detected && <span className="tag-b">detected</span>}</div>
@@ -746,6 +754,9 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
             </div>
             <div className="hint">{project.cutout === false ? 'Off. Turn on for a giant word behind the speaker, frame breaks and sticker shots.' : project.screen.on ? 'Uses your green-screen key for the cut-out.' : seg === 'loading' ? 'Loading the subject cut-out model (about 16 MB, first time only)…' : seg === 'failed' ? 'Subject cut-out could not load in this browser, so those shots fall back to plain frames. Try Chrome or Edge.' : 'Cuts out the speaker in your browser: text behind the head, frame breaks and stickers.'}</div>
           </div>
+          </details>
+          <details className="sgroup" open>
+            <summary>Frame</summary>
           <div className="card">
             <div className="card-h"><div className="card-t">Format</div></div>
             <div className="seg">{(['9:16', '4:5', '16:9'] as Aspect[]).map((a) => <button key={a} className={project.aspect === a ? 'on' : ''} onClick={() => upd({ aspect: a })}>{a}</button>)}</div>
@@ -760,6 +771,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
             )}
             <div className="hint">Tap <b>between the eyes</b>. Circle, punch-ins and splits keep that point centred.</div>
           </div>
+          </details>
             </>
           )}
 
