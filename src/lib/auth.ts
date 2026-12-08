@@ -1,12 +1,13 @@
-// Team sign-in for the whole app (team domains + invites only).
+// Sign-in for the whole app: open to any Google account / email link, unless VITE_TEAM_ONLY=true (then team domains + invites only).
 // Supabase Auth: Google sign-in + email magic link. Configure in Vercel env:
 //   VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY  (Supabase project → Settings → API)
+//   VITE_TEAM_ONLY    (optional, default off; "true" restricts to the lists below)
 //   VITE_PRO_DOMAINS   (optional, default "ugenticai.com,soaringmedia.in")
 //   VITE_PRO_INVITES   (optional, comma-separated invited emails)
 // The allowlist here is the UI gate. Enforce it on the server too (Supabase
 // "before user created" hook or RLS on Pro tables) before Pro stores real data.
 import { createClient, type SupabaseClient, type Session } from '@supabase/supabase-js';
-import { isTeamEmail } from './team';
+import { signInAllowed, bypassAllowed, flagOn } from './team';
 
 export type Role = 'admin' | 'editor' | 'client';
 export interface ProUser { email: string; name: string; role: Role; preview?: boolean }
@@ -18,10 +19,14 @@ const DOMAINS = ((import.meta.env.VITE_PRO_DOMAINS as string | undefined) || 'ug
 const INVITES = ((import.meta.env.VITE_PRO_INVITES as string | undefined) || '')
   .split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
 
+const TEAM_ONLY = flagOn(import.meta.env.VITE_TEAM_ONLY as string | undefined);
+export const teamOnly = TEAM_ONLY;
 export const PRODUCTION_HOST = 'agentix-arena-lite.vercel.app';
 export const authConfigured = !!(URL_ && KEY);
-/** Preview deploys (and localhost) may skip sign-in only while auth isn't configured. Never in production. */
-export const previewBypassAllowed = !authConfigured && typeof location !== 'undefined' && location.hostname !== PRODUCTION_HOST;
+/** Preview deploys (and localhost) may skip sign-in only while auth isn't configured. Never in production
+ *  (VITE_VERCEL_ENV, plus the hostname as a second guard in case the env var is unset). */
+export const previewBypassAllowed = bypassAllowed(authConfigured, import.meta.env.VITE_VERCEL_ENV as string | undefined)
+  && typeof location !== 'undefined' && location.hostname !== PRODUCTION_HOST;
 
 let client: SupabaseClient | null = null;
 export function sb(): SupabaseClient | null {
@@ -30,9 +35,9 @@ export function sb(): SupabaseClient | null {
   return client;
 }
 
-export const isAllowed = (email: string): boolean => isTeamEmail(email, DOMAINS, INVITES);
+export const isAllowed = (email: string): boolean => signInAllowed(email, TEAM_ONLY, DOMAINS, INVITES);
 
-// Google OAuth admits any Google account; a non-team one is signed straight back out.
+// With team-only on, a non-team Google account is signed straight back out.
 let refused: string | null = null;
 /** The last email refused as non-team, once (the login screen shows it). */
 export function takeRefused(): string | null { const r = refused; refused = null; return r; }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseRoute, routeHash } from '../src/lib/route.ts';
+import { parseRoute, routeHash, signOutNeedsConfirm } from '../src/lib/route.ts';
 
 test('empty → projects', () => assert.deepEqual(parseRoute(''), { tab: 'projects', sub: 'new' }));
 test('#create → projects', () => assert.deepEqual(parseRoute('#create'), { tab: 'projects', sub: 'new' }));
@@ -33,4 +33,10 @@ test('canonicalHash rewrites legacy and unknown hashes', () => {
 });
 test('newVideoBlocked only while working', () => {
   assert.equal(newVideoBlocked('working'), true); assert.equal(newVideoBlocked('editor'), false); assert.equal(newVideoBlocked('drop'), false);
+});
+
+test('sign-out confirms while working or exporting', () => {
+  assert.equal(signOutNeedsConfirm('working', false), true);
+  assert.equal(signOutNeedsConfirm('editor', true), true);
+  assert.equal(signOutNeedsConfirm('editor', false), false);
 });

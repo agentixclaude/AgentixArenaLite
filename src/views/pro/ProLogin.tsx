@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { authConfigured, previewBypassAllowed, signInGoogle, signInEmail, enterPreview, allowedDomains, takeRefused, type ProUser } from '../../lib/auth';
+import { authConfigured, previewBypassAllowed, signInGoogle, signInEmail, enterPreview, allowedDomains, teamOnly, takeRefused, type ProUser } from '../../lib/auth';
 import Icon from '../../components/Icon';
 
 export default function ProLogin({ onUser }: { onUser: (u: ProUser) => void }) {
@@ -44,7 +44,7 @@ export default function ProLogin({ onUser }: { onUser: (u: ProUser) => void }) {
             <input id="pro-email" className="input" type="email" autoComplete="email" placeholder="name@ugenticai.com" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!authConfigured} />
           </label>
           <button type="submit" className="btn btn-lg btn-g w100" disabled={busy || !authConfigured}><Icon name="mail" size={17} /> Email me a sign-in link</button>
-          <p className="note">Open to {doms} and invited emails. Ask an admin for access.</p>
+          <p className="note">{teamOnly ? <>Open to {doms} and invited emails. Ask an admin for access.</> : 'Sign in with Google or get an email link.'}</p>
           {msg && <div className={msg.ok ? 'card note' : 'err'} role="status">{msg.t}</div>}
           {!authConfigured && (
             <div className="card note" role="status">

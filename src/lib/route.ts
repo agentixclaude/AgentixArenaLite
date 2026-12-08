@@ -26,3 +26,5 @@ export const readyNotice = (prev: string, next: string, tab: Tab): boolean => pr
 export const canonicalHash = (hash: string): string => { const r = parseRoute(hash); return routeHash(r.tab, r.sub); };
 /** "+ New video" would orphan a video that is still being read and captioned. */
 export const newVideoBlocked = (stage: string): boolean => stage === 'working';
+/** Signing out mid-job would lose it, so ask first. */
+export const signOutNeedsConfirm = (stage: string, exporting: boolean): boolean => stage === 'working' || exporting;

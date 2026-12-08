@@ -519,3 +519,6 @@ textarea.input { height: auto; min-height: 120px; padding: 12px 14px; line-heigh
 .sgroup[open] > summary::before { transform: rotate(45deg); }
 .sgroup > summary:hover { color: var(--ink); }
 .sgroup .card { padding: 18px; }
+
+/* Sign-in shown over the still-mounted app, so a running job survives a sign-out. */
+.login-over { position: fixed; inset: 0; z-index: 1000; background: var(--bg); overflow: auto; }

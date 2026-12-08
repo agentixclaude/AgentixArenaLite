@@ -4,7 +4,7 @@ import Projects from './views/Projects';
 import Library from './views/Library';
 import { listProjects } from './lib/db';
 import { currentUser, onAuthChange, signOut, type ProUser } from './lib/auth';
-import { parseRoute, routeHash, stageTab, readyNotice, canonicalHash, newVideoBlocked, type Tab, type MoreSub } from './lib/route';
+import { parseRoute, routeHash, stageTab, readyNotice, canonicalHash, newVideoBlocked, signOutNeedsConfirm, type Tab, type MoreSub } from './lib/route';
 import ProLogin from './views/pro/ProLogin';
 import More from './views/More';
 
@@ -29,6 +29,8 @@ export default function App() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [stage, setStage] = useState<Stage>('drop');
   const [newSignal, setNewSignal] = useState(0);
+  const [exporting, setExporting] = useState(false);
+  const shellMounted = useRef(false);
   const [msg, setMsg] = useState('');
   const [act, setAct] = useState<ToastAction | null>(null);
   const toast = (m: string, action?: ToastAction) => { setMsg(m); setAct(action ?? null); window.setTimeout(() => setMsg((x) => { if (x !== m) return x; setAct(null); return ''; }), 7000); };
@@ -37,7 +39,10 @@ export default function App() {
   const supported = typeof window !== 'undefined' && 'VideoEncoder' in window && 'VideoDecoder' in window;
 
   const go = (tab: Tab, sub?: MoreSub) => { const h = routeHash(tab, sub); setRoute(parseRoute(h)); history.replaceState(null, '', h); };
-  const logout = async () => { await signOut(); setUser(null); };
+  const logout = async () => {
+    if (signOutNeedsConfirm(stage, exporting) && !window.confirm('A video is still processing. Sign out anyway?')) return;
+    await signOut(); setUser(null);
+  };
   const setDefaultPack = (id: string) => { setDefaultPackState(id); try { localStorage.setItem('aal.pack', id); } catch { /* private mode */ } };
   const setDefaultCap = (id: string) => { setDefaultCapState(id); try { localStorage.setItem('aal.cap', id); } catch { /* private mode */ } };
   const refresh = () => listProjects().then((l) => setCount(l.length)).catch(() => {});
@@ -68,7 +73,9 @@ export default function App() {
   }, []);
 
   if (!authReady) return <div className="page"><p className="note">Checking sign-in…</p></div>;
-  if (!user) return <ProLogin onUser={setUser} />;
+  // Before the shell has ever mounted the login replaces it; after, it sits over the still-mounted shell so a running job survives.
+  if (!user && !shellMounted.current) return <ProLogin onUser={setUser} />;
+  if (user) shellMounted.current = true;
 
   const { tab } = route;
   // One Create stays mounted so a running job or export survives tab switches.
@@ -89,7 +96,7 @@ export default function App() {
           ))}
         </nav>
         <div className="topbar-user">
-          <span title={user.email}>{user.email}{user.preview ? ' (preview)' : ''}</span>
+          <span title={user?.email}>{user?.email}{user?.preview ? ' (preview)' : ''}</span>
           <button className="btn btn-g btn-sm" onClick={logout}>Sign out</button>
         </div>
         <button className="btn btn-o btn-sm" onClick={newVideo}>{Icon.plus}New video</button>
@@ -103,7 +110,7 @@ export default function App() {
         ) : (
           <>
             <div style={{ display: showCreate ? 'block' : 'none' }}>
-              <Create defaultPack={defaultPack} defaultCap={defaultCap} openId={openId} onOpened={() => setOpenId(null)} onSaved={refresh} toast={toast} onStage={onStage} newSignal={newSignal} />
+              <Create defaultPack={defaultPack} defaultCap={defaultCap} openId={openId} onOpened={() => setOpenId(null)} onSaved={refresh} toast={toast} onStage={onStage} newSignal={newSignal} onBusy={setExporting} />
             </div>
             {tab === 'projects' && <Projects onOpen={(id) => { setOpenId(id); go('editor'); }} onChange={refresh} />}
             {tab === 'editor' && stage === 'drop' && (
@@ -113,10 +120,11 @@ export default function App() {
               </div>
             )}
             {tab === 'library' && <Library current={defaultPack} currentCap={defaultCap} onPick={(id) => { setDefaultPack(id); toast('Default preset saved.'); }} onPickCap={(id) => { setDefaultCap(id); toast('Default caption template saved.'); }} onUse={(id) => { setDefaultPack(id); go('projects'); }} />}
-            {tab === 'more' && <More sub={route.sub} user={user} toast={toast} go={go} />}
+            {tab === 'more' && user && <More sub={route.sub} user={user} toast={toast} go={go} />}
           </>
         )}
       </main>
+      {!user && <div className="login-over"><ProLogin onUser={setUser} /></div>}
       {msg && <div className="toast" onClick={() => { setMsg(''); setAct(null); }}>{msg}{act && <button className="btn-sm" onClick={() => act.run()}>{act.label}</button>}</div>}
     </div>
   );

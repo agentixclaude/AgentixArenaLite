@@ -70,9 +70,11 @@ interface Props {
   onStage?: (s: Stage) => void;
   /** Bump to go back to an empty upload (the shell's "+ New video"). */
   newSignal?: number;
+  /** Called whenever an export starts or stops, so the shell can confirm before signing out. */
+  onBusy?: (exporting: boolean) => void;
 }
 
-export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast, onStage, newSignal }: Props) {
+export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast, onStage, newSignal, onBusy }: Props) {
   const [stage, setStage] = useState<Stage>('drop');
   const [over, setOver] = useState(false);
   const [aspect, setAspect] = useState<Aspect>('9:16');
@@ -437,6 +439,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
 
   const reset = () => { abortRef.current?.abort(); setStage('drop'); setProject(null); setError(''); setExp({ p: 0, running: false }); };
   useEffect(() => { onStage?.(stage); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onBusy?.(exp.running); }, [exp.running]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (newSignal) reset(); }, [newSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- views ----------
