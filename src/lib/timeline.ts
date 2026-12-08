@@ -24,6 +24,10 @@ export function timelineBlocks(shots: TlShot[], duration: number, trackPx: numbe
   });
 }
 
+export const CLICK_SLOP = 4;
+export const movedPast = (downX: number, x: number): boolean => Math.abs(x - downX) > CLICK_SLOP;
+export const blockLabel = (b: TlBlock): string => (b.kw ? `${b.name} · ${b.kw}` : b.name);
+
 export function shotAt(shots: TlShot[], t: number): number {
   if (!shots.length) return -1;
   const i = shots.findIndex((s) => t < s.outE);

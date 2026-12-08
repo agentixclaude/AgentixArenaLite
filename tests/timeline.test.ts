@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { timelineBlocks, shotAt } from '../src/lib/timeline.ts';
+import { timelineBlocks, shotAt, movedPast, blockLabel } from '../src/lib/timeline.ts';
 const S = [
   { key: 'a', outS: 0, outE: 5, layout: 'full', kw: 'hello' },
   { key: 'b', outS: 5, outE: 5.5, layout: 'punch', kw: 'quick' },
@@ -22,4 +22,11 @@ test('shotAt finds, clamps, handles empty', () => {
 test('a 4% shot on a 900px track shows its label (default min 36px)', () => {
   const b = timelineBlocks([{ key: 'x', outS: 0, outE: 2, layout: 'full', kw: 'a' }], 50, 900);
   assert.equal(b[0].showLabel, true);
+});
+test('movedPast: more than 4px is a drag', () => {
+  assert.equal(movedPast(100, 104), false); assert.equal(movedPast(100, 105), true); assert.equal(movedPast(100, 95), true);
+});
+test('blockLabel joins name and kw, drops empty kw', () => {
+  const b = { key: 'a', leftPct: 0, widthPct: 1, name: 'Split', kw: 'growth', color: '#000', showLabel: true };
+  assert.equal(blockLabel(b), 'Split · growth'); assert.equal(blockLabel({ ...b, kw: '' }), 'Split');
 });

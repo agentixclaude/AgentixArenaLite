@@ -92,7 +92,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const [now, setNow] = useState(0);
   const [bgTab, setBgTab] = useState<Bg['type']>('pack');
   const [tab, setTab] = useState<Tab>('style');
-  const [focusShot, setFocusShot] = useState<string>();
+  const [focusShot, setFocusShot] = useState<{ key: string; n: number }>();
   const [sel, setSel] = useState<LayerId | null>(null);
   const [busy, setBusy] = useState('');
   const [seg, setSeg] = useState<SegState>(segState());
@@ -572,7 +572,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       <div className="ed">
         <Player url={url} edit={edit} pack={pack} W={dims.w} H={dims.h} face={project.face} captions={project.captions} look={look}
           brolls={project.brolls ?? []} sel={sel} onSelect={(l) => { setSel(l); if (l) setTab('text'); }} onMove={(l, x, y) => setText(l, { x, y })} onTime={setNow} seekRef={seekRef} bed={bed}
-          onShot={(k) => { setFocusShot(k); setTab('shots'); }} />
+          onShot={(k) => { setFocusShot((f) => ({ key: k, n: (f?.n ?? 0) + 1 })); setTab('shots'); }} />
         <div className="side">
           <div className="card">
             <div className="card-h"><div className="card-t">Export</div><div className="card-n">{fmt(edit.duration)} · {dims.w}×{dims.h}</div></div>

@@ -9,7 +9,7 @@ import { loadSegmenter } from '../lib/segment';
 import { load3D } from '../lib/three3d';
 import { BrollPreview, type BrollAsset } from '../lib/broll';
 import { audioCtx } from '../lib/sound';
-import { LAYOUT_NAMES, LAYOUT_COLORS, timelineBlocks, shotAt } from '../lib/timeline';
+import { LAYOUT_NAMES, LAYOUT_COLORS, timelineBlocks, shotAt, movedPast, blockLabel } from '../lib/timeline';
 
 export { LAYOUT_NAMES, LAYOUT_COLORS };
 
@@ -169,6 +169,7 @@ export default function Player({ url, edit, pack, W, H, face, captions, look, br
   };
   const scrubTo = (e: React.PointerEvent<HTMLDivElement>) => seek(tAt(e));
   const downX = useRef(0);
+  const moved = useRef(false);
   const tl = useRef<HTMLDivElement>(null);
   const [trackPx, setTrackPx] = useState(600);
   useEffect(() => {
@@ -229,14 +230,17 @@ export default function Player({ url, edit, pack, W, H, face, captions, look, br
             : <svg width="16" height="16" viewBox="0 0 16 16"><path d="M4 2.5v11l9.5-5.5z" fill="currentColor" /></svg>}
         </button>
         <div className="scrub" ref={tl}
-          onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); downX.current = e.clientX; scrubTo(e); }}
-          onPointerMove={(e) => { if (e.buttons) scrubTo(e); }}
-          onPointerUp={(e) => { if (Math.abs(e.clientX - downX.current) >= 4) return; const i = shotAt(edit.shots, tAt(e)); if (i >= 0) onShot?.(edit.shots[i].key); }}>
+          onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); downX.current = e.clientX; moved.current = false; scrubTo(e); }}
+          onPointerMove={(e) => { if (e.buttons) { if (movedPast(downX.current, e.clientX)) moved.current = true; scrubTo(e); } }}
+          onPointerUp={(e) => { if (moved.current) return; const i = shotAt(edit.shots, tAt(e)); if (i >= 0) onShot?.(edit.shots[i].key); }}>
           <div className="tl-kw">
-            {blocks.map((b) => <span key={b.key} style={{ left: `${b.leftPct}%`, width: `${b.widthPct}%` }} title={`${b.name} · ${b.kw}`}>{b.showLabel ? b.kw : ''}</span>)}
+            {blocks.map((b) => <span key={b.key} style={{ left: `${b.leftPct}%`, width: `${b.widthPct}%` }} title={blockLabel(b)}>{b.showLabel ? b.kw : ''}</span>)}
           </div>
           <div className="tl-blk">
-            {blocks.map((b) => <span key={b.key} style={{ left: `${b.leftPct}%`, width: `${b.widthPct}%`, background: b.color }} title={`${b.name} · ${b.kw}`}>{b.showLabel ? b.name : ''}</span>)}
+            {blocks.map((b) => (
+              <button type="button" key={b.key} style={{ left: `${b.leftPct}%`, width: `${b.widthPct}%`, background: b.color }} aria-label={blockLabel(b)} title={blockLabel(b)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onShot?.(b.key); } }}>{b.showLabel ? b.name : ''}</button>
+            ))}
           </div>
           <div className="scrub-head" style={{ left: `${(t / Math.max(0.01, edit.duration)) * 100}%` }} />
         </div>

@@ -9,7 +9,7 @@ interface Props {
   edit: Edit; edits: Record<string, ShotEdit>; brolls: BrollAsset[]; now: number;
   onEdit: (key: string, patch: ShotEdit | null) => void; onSeek: (t: number) => void; segNote: string; cutout: boolean;
   /** Shot opened from the timeline: outlined and scrolled into view. */
-  focus?: string;
+  focus?: { key: string; n: number };
 }
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
@@ -30,8 +30,8 @@ function textOf(s: Edit['shots'][number]) {
 export default function ShotsPanel({ edit, edits, brolls, now, onEdit, onSeek, segNote, cutout, focus }: Props) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (focus) box.current?.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, [focus]);
+    if (focus) box.current?.querySelector(`[data-key="${CSS.escape(focus.key)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [focus?.key, focus?.n]);
   return (
     <div className="shots" ref={box}>
       {segNote && <div className="note" style={{ marginBottom: 8 }}>{segNote}</div>}
@@ -41,7 +41,7 @@ export default function ShotsPanel({ edit, edits, brolls, now, onEdit, onSeek, s
         const txt = textOf(s);
         const canText = !!txt || s.layout === 'behind';
         return (
-          <div key={s.key} data-key={s.key} className={'shot' + (on ? ' now' : '') + (s.key === focus ? ' focus' : '')}>
+          <div key={s.key} data-key={s.key} className={'shot' + (on ? ' now' : '') + (s.key === focus?.key ? ' focus' : '')}>
             <div className="shot-h">
               <button className="shot-n" onClick={() => onSeek(s.outS + 0.02)} title="Jump here">{String(i + 1).padStart(2, '0')}</button>
               <span className="shot-t" onClick={() => onSeek(s.outS + 0.02)}>{fmt(s.outS)}–{fmt(s.outE)}</span>
