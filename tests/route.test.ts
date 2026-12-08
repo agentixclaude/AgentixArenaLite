@@ -13,10 +13,24 @@ test('#pro/trainer', () => assert.deepEqual(parseRoute('#pro/trainer'), { tab: '
 test('junk → projects', () => assert.equal(parseRoute('#zzz/9').tab, 'projects'));
 test('round trip', () => assert.deepEqual(parseRoute(routeHash('more', 'help')), { tab: 'more', sub: 'help' }));
 
-import { stageTab, newVideoBlocked } from '../src/lib/route.ts';
-test('stageTab: leaving drop opens the editor', () => assert.equal(stageTab('editor', 'library'), 'editor'));
-test('stageTab: reset to drop from the editor goes to projects', () => assert.equal(stageTab('drop', 'editor'), 'projects'));
-test('stageTab: reset to drop elsewhere stays put', () => assert.equal(stageTab('drop', 'library'), null));
+import { stageTab, newVideoBlocked, readyNotice, canonicalHash } from '../src/lib/route.ts';
+test('stageTab: processing finished while on Library stays on Library', () => {
+  assert.equal(stageTab('editor', 'library'), null);
+  assert.equal(stageTab('editor', 'more'), null);
+  assert.equal(stageTab('working', 'projects'), 'editor');
+  assert.equal(stageTab('drop', 'editor'), 'projects');
+  assert.equal(stageTab('drop', 'library'), null);
+});
+test('readyNotice only on working → editor away from the editor', () => {
+  assert.equal(readyNotice('working', 'editor', 'library'), true);
+  assert.equal(readyNotice('working', 'editor', 'editor'), false);
+  assert.equal(readyNotice('drop', 'editor', 'library'), false);
+});
+test('canonicalHash rewrites legacy and unknown hashes', () => {
+  assert.equal(canonicalHash('#create'), '#projects');
+  assert.equal(canonicalHash('#pro'), '#more/plan');
+  assert.equal(canonicalHash('#more/help'), '#more/help');
+});
 test('newVideoBlocked only while working', () => {
   assert.equal(newVideoBlocked('working'), true); assert.equal(newVideoBlocked('editor'), false); assert.equal(newVideoBlocked('drop'), false);
 });

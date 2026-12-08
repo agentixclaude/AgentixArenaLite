@@ -16,10 +16,13 @@ export function parseRoute(hash: string): { tab: Tab; sub: MoreSub } {
 
 export const routeHash = (tab: Tab, sub?: MoreSub): string => '#' + tab + (tab === 'more' && sub ? '/' + sub : '');
 
-/** Where the app goes when the editor's stage changes: into the editor, or out of an emptied editor. */
+/** Where the app goes when the editor's stage changes. Library and More are never yanked away when processing ends. */
 export function stageTab(stage: string, tab: Tab): Tab | null {
-  if (stage !== 'drop') return 'editor';
-  return tab === 'editor' ? 'projects' : null;
+  if (stage === 'drop') return tab === 'editor' ? 'projects' : null;
+  return tab === 'library' || tab === 'more' ? null : 'editor';
 }
+/** Show the "ready" toast when processing finishes while the user is somewhere else. */
+export const readyNotice = (prev: string, next: string, tab: Tab): boolean => prev === 'working' && next === 'editor' && tab !== 'editor';
+export const canonicalHash = (hash: string): string => { const r = parseRoute(hash); return routeHash(r.tab, r.sub); };
 /** "+ New video" would orphan a video that is still being read and captioned. */
 export const newVideoBlocked = (stage: string): boolean => stage === 'working';

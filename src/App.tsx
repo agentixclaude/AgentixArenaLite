@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Create, { type Stage } from './views/Create';
 import Projects from './views/Projects';
 import Library from './views/Library';
 import { listProjects } from './lib/db';
 import { currentUser, onAuthChange, signOut, type ProUser } from './lib/auth';
-import { parseRoute, routeHash, stageTab, newVideoBlocked, type Tab, type MoreSub } from './lib/route';
+import { parseRoute, routeHash, stageTab, readyNotice, canonicalHash, newVideoBlocked, type Tab, type MoreSub } from './lib/route';
 import ProLogin from './views/pro/ProLogin';
 import More from './views/More';
 
@@ -19,6 +19,7 @@ const TABS: { id: Tab; name: string }[] = [
   { id: 'projects', name: 'Projects' }, { id: 'editor', name: 'Editor' }, { id: 'library', name: 'Library' }, { id: 'more', name: 'More' },
 ];
 
+type ToastAction = { label: string; run: () => void };
 export default function App() {
   const [route, setRoute] = useState(() => parseRoute(location.hash));
   const [user, setUser] = useState<ProUser | null>(null);
@@ -29,7 +30,9 @@ export default function App() {
   const [stage, setStage] = useState<Stage>('drop');
   const [newSignal, setNewSignal] = useState(0);
   const [msg, setMsg] = useState('');
-  const toast = (m: string) => { setMsg(m); window.setTimeout(() => setMsg((x) => (x === m ? '' : x)), 7000); };
+  const [act, setAct] = useState<ToastAction | null>(null);
+  const toast = (m: string, action?: ToastAction) => { setMsg(m); setAct(action ?? null); window.setTimeout(() => setMsg((x) => { if (x !== m) return x; setAct(null); return ''; }), 7000); };
+  const prevStage = useRef<Stage>('drop');
   const [count, setCount] = useState(0);
   const supported = typeof window !== 'undefined' && 'VideoEncoder' in window && 'VideoDecoder' in window;
 
@@ -38,7 +41,11 @@ export default function App() {
   const setDefaultPack = (id: string) => { setDefaultPackState(id); try { localStorage.setItem('aal.pack', id); } catch { /* private mode */ } };
   const setDefaultCap = (id: string) => { setDefaultCapState(id); try { localStorage.setItem('aal.cap', id); } catch { /* private mode */ } };
   const refresh = () => listProjects().then((l) => setCount(l.length)).catch(() => {});
-  const onStage = (s: Stage) => { setStage(s); const to = stageTab(s, route.tab); if (to) go(to); };
+  const onStage = (s: Stage) => {
+    const prev = prevStage.current; prevStage.current = s; setStage(s);
+    const to = stageTab(s, route.tab); if (to) go(to);
+    if (readyNotice(prev, s, route.tab)) toast('Your video is ready — Open editor', { label: 'Open editor', run: () => go('editor') });
+  };
   const newVideo = () => {
     if (newVideoBlocked(stage)) { toast('Wait for this video to finish, then start a new one.'); return; }
     setNewSignal((n) => n + 1); go('projects');
@@ -46,8 +53,12 @@ export default function App() {
 
   useEffect(() => {
     refresh();
-    if (location.hash !== routeHash(route.tab, route.sub)) history.replaceState(null, '', routeHash(route.tab, route.sub)); // old #create / #pro links
-    const h = () => setRoute(parseRoute(location.hash));
+    const h = () => {
+      const c = canonicalHash(location.hash); // old #create / #pro / junk links
+      if (location.hash !== c) history.replaceState(null, '', c);
+      setRoute(parseRoute(c));
+    };
+    h();
     addEventListener('hashchange', h);
     return () => removeEventListener('hashchange', h);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -102,11 +113,11 @@ export default function App() {
               </div>
             )}
             {tab === 'library' && <Library current={defaultPack} currentCap={defaultCap} onPick={(id) => { setDefaultPack(id); toast('Default preset saved.'); }} onPickCap={(id) => { setDefaultCap(id); toast('Default caption template saved.'); }} onUse={(id) => { setDefaultPack(id); go('projects'); }} />}
-            {tab === 'more' && <More sub={route.sub} user={user} toast={toast} />}
+            {tab === 'more' && <More sub={route.sub} user={user} toast={toast} go={go} />}
           </>
         )}
       </main>
-      {msg && <div className="toast" onClick={() => setMsg('')}>{msg}</div>}
+      {msg && <div className="toast" onClick={() => { setMsg(''); setAct(null); }}>{msg}{act && <button className="btn-sm" onClick={() => act.run()}>{act.label}</button>}</div>}
     </div>
   );
 }

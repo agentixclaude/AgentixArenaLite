@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { VERSION, RELEASED, WHATS_NEW } from '../lib/version';
 import { storageInfo } from '../lib/db';
 import { authConfigured, type ProUser } from '../lib/auth';
-import { routeHash, type MoreSub } from '../lib/route';
+import { routeHash, type MoreSub, type Tab } from '../lib/route';
 import PlanDoc from './pro/PlanDoc';
 import StyleTrainer from './pro/StyleTrainer';
 
@@ -43,12 +43,12 @@ function Status({ user }: { user: ProUser }) {
   );
 }
 
-export default function More({ sub, user, toast }: { sub: MoreSub; user: ProUser; toast: (m: string) => void }) {
+export default function More({ sub, user, toast, go }: { sub: MoreSub; user: ProUser; toast: (m: string) => void; go: (tab: Tab, sub?: MoreSub) => void }) {
   return (
     <div className="page more">
       <nav className="more-nav" aria-label="More">
         {ITEMS.map((i) => (
-          <a key={i.id} href={routeHash('more', i.id)} className={sub === i.id ? 'on' : ''} aria-current={sub === i.id ? 'page' : undefined}>{i.name}</a>
+          <a key={i.id} href={routeHash('more', i.id)} onClick={(e) => { e.preventDefault(); go('more', i.id); }} className={sub === i.id ? 'on' : ''} aria-current={sub === i.id ? 'page' : undefined}>{i.name}</a>
         ))}
       </nav>
       <section className="more-body">
@@ -68,7 +68,7 @@ export default function More({ sub, user, toast }: { sub: MoreSub; user: ProUser
           <h1 className="h1">System status</h1>
           <Status user={user} />
         </>)}
-        {sub === 'plan' && <PlanDoc toast={toast} onLite={() => { location.hash = routeHash('projects'); }} />}
+        {sub === 'plan' && <PlanDoc toast={toast} onLite={() => go('projects')} />}
         {sub === 'trainer' && <StyleTrainer toast={toast} />}
       </section>
     </div>
