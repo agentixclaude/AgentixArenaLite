@@ -6,3 +6,4 @@ public/mp/
 *.log
 .env
 .env*.local
+.agentix/
