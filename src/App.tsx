@@ -83,7 +83,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <header className="topbar">
+      <header className="topbar" inert={!user}>
         <a className="brand" href="#projects" onClick={(e) => { e.preventDefault(); go('projects'); }}>
           <img className="brand-emblem" src="/brand/emblem.png" alt="" width={34} height={26} />
           <span className="brand-name">ΛGENTIX ΛRENΛ</span>
@@ -101,7 +101,7 @@ export default function App() {
         </div>
         <button className="btn btn-o btn-sm" onClick={newVideo}>{Icon.plus}New video</button>
       </header>
-      <main className="main">
+      <main className="main" inert={!user}>
         {!supported ? (
           <div className="unsupported page">
             <h1 className="h1">This browser can't edit video yet</h1>

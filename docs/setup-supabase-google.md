@@ -31,6 +31,8 @@ In the Vercel project, **Settings → Environment Variables**. Add each one for 
 - `PEXELS_API_KEY`
 - `PIXABAY_API_KEY`
 
+Keep **Automatically expose System Environment Variables** turned on (Project → Settings → Environment Variables): the preview-mode bypass relies on `VITE_VERCEL_ENV` to stay off in production.
+
 Then redeploy the preview. `.env.example` lists the same names (plus `VITE_TEAM_ONLY`) for local use; copy it to `.env.local` and fill it in.
 
 ## 6. Mark the app Trusted (Workspace admin)
