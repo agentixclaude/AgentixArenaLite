@@ -6,6 +6,7 @@ import { listProjects } from './lib/db';
 import { currentUser, onAuthChange, signOut, type ProUser } from './lib/auth';
 import { parseRoute, routeHash, type Tab, type MoreSub } from './lib/route';
 import ProLogin from './views/pro/ProLogin';
+import More from './views/More';
 
 const Icon = {
   projects: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M8 4v5" /></svg>,
@@ -98,7 +99,7 @@ export default function App() {
               </div>
             )}
             {tab === 'library' && <Library current={defaultPack} currentCap={defaultCap} onPick={(id) => { setDefaultPack(id); toast('Default preset saved.'); }} onPickCap={(id) => { setDefaultCap(id); toast('Default caption template saved.'); }} onUse={(id) => { setDefaultPack(id); go('projects'); }} />}
-            {tab === 'more' && <div className="page"><p className="note">More is coming in the next step.</p></div>}
+            {tab === 'more' && <More sub={route.sub} user={user} toast={toast} />}
           </>
         )}
       </main>
