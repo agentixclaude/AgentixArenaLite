@@ -1,4 +1,4 @@
-// Pro sign-in. Lite never touches this file's network code.
+// Team sign-in for the whole app (team domains + invites only).
 // Supabase Auth: Google sign-in + email magic link. Configure in Vercel env:
 //   VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY  (Supabase project → Settings → API)
 //   VITE_PRO_DOMAINS   (optional, default "ugenticai.com,soaringmedia.in")
@@ -6,6 +6,7 @@
 // The allowlist here is the UI gate. Enforce it on the server too (Supabase
 // "before user created" hook or RLS on Pro tables) before Pro stores real data.
 import { createClient, type SupabaseClient, type Session } from '@supabase/supabase-js';
+import { isTeamEmail } from './team';
 
 export type Role = 'admin' | 'editor' | 'client';
 export interface ProUser { email: string; name: string; role: Role; preview?: boolean }
@@ -19,8 +20,8 @@ const INVITES = ((import.meta.env.VITE_PRO_INVITES as string | undefined) || '')
 
 export const PRODUCTION_HOST = 'agentix-arena-lite.vercel.app';
 export const authConfigured = !!(URL_ && KEY);
-/** Preview deploys (and localhost) may open Pro without sign-in so it can be reviewed before auth is set up. Never in production. */
-export const previewBypassAllowed = typeof location !== 'undefined' && location.hostname !== PRODUCTION_HOST;
+/** Preview deploys (and localhost) may skip sign-in only while auth isn't configured. Never in production. */
+export const previewBypassAllowed = !authConfigured && typeof location !== 'undefined' && location.hostname !== PRODUCTION_HOST;
 
 let client: SupabaseClient | null = null;
 export function sb(): SupabaseClient | null {
@@ -29,17 +30,18 @@ export function sb(): SupabaseClient | null {
   return client;
 }
 
-export function isAllowed(email: string): boolean {
-  const e = email.trim().toLowerCase();
-  if (INVITES.includes(e)) return true;
-  const dom = e.split('@')[1] || '';
-  return DOMAINS.includes(dom);
-}
+export const isAllowed = (email: string): boolean => isTeamEmail(email, DOMAINS, INVITES);
+
+// Google OAuth admits any Google account; a non-team one is signed straight back out.
+let refused: string | null = null;
+/** The last email refused as non-team, once (the login screen shows it). */
+export function takeRefused(): string | null { const r = refused; refused = null; return r; }
 export const allowedDomains = () => DOMAINS;
 
 function toUser(s: Session | null): ProUser | null {
   const u = s?.user;
   if (!u?.email) return null;
+  if (!isAllowed(u.email)) { refused = u.email; void sb()?.auth.signOut(); return null; }
   const role = ((u.app_metadata as { role?: Role } | undefined)?.role) || 'editor';
   const meta = (u.user_metadata || {}) as { full_name?: string; name?: string };
   return { email: u.email, name: meta.full_name || meta.name || u.email.split('@')[0], role };
@@ -67,19 +69,19 @@ export function onAuthChange(cb: (u: ProUser | null) => void): () => void {
   return () => data.subscription.unsubscribe();
 }
 
-const redirect = () => location.origin + location.pathname + '#pro';
+const redirect = () => location.origin + location.pathname + (location.hash || '#projects');
 
 export async function signInGoogle(): Promise<string | null> {
   const c = sb();
-  if (!c) return 'Pro sign-in is not set up on this deploy yet.';
+  if (!c) return 'Sign-in is not set up on this deploy yet.';
   const { error } = await c.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: redirect() } });
   return error ? error.message : null;
 }
 
 export async function signInEmail(email: string): Promise<string | null> {
   const c = sb();
-  if (!c) return 'Pro sign-in is not set up on this deploy yet.';
-  if (!isAllowed(email)) return `Pro is open to ${DOMAINS.map((d) => '@' + d).join(', ')} and invited emails. Use Lite, or ask an admin for an invite.`;
+  if (!c) return 'Sign-in is not set up on this deploy yet.';
+  if (!isAllowed(email)) return `Agentix Arena is open to ${DOMAINS.map((d) => '@' + d).join(', ')} and invited emails. Ask an admin for an invite.`;
   const { error } = await c.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: redirect(), shouldCreateUser: true } });
   return error ? error.message : null;
 }

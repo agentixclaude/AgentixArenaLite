@@ -44,7 +44,6 @@ const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: 'broll', name: 'B-roll', icon: 'film' }, { id: 'sound', name: 'Sound', icon: 'music' }, { id: 'captions', name: 'Captions', icon: 'captions' },
 ];
 
-type Stage = 'drop' | 'working' | 'editor' | 'relink';
 type StepKey = 'read' | 'model' | 'listen' | 'design';
 interface StepState { status: 'wait' | 'run' | 'done'; p: number; note: string }
 
@@ -64,9 +63,16 @@ const fileSafe = (n: string) => n.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/
 let fontsReady: Promise<unknown> | null = null;
 const loadFonts = () => (fontsReady ??= Promise.all(FONT_LOADS.map((f) => document.fonts.load(f))).catch(() => {}));
 
-interface Props { defaultPack: string; defaultCap: string; openId: string | null; onOpened: () => void; onSaved: () => void; toast: (m: string) => void }
+export type Stage = 'drop' | 'working' | 'editor' | 'relink';
+interface Props {
+  defaultPack: string; defaultCap: string; openId: string | null; onOpened: () => void; onSaved: () => void; toast: (m: string) => void;
+  /** Called whenever the stage changes, so the shell can show upload under Projects and the rest under Editor. */
+  onStage?: (s: Stage) => void;
+  /** Bump to go back to an empty upload (the shell's "+ New video"). */
+  newSignal?: number;
+}
 
-export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast }: Props) {
+export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast, onStage, newSignal }: Props) {
   const [stage, setStage] = useState<Stage>('drop');
   const [over, setOver] = useState(false);
   const [aspect, setAspect] = useState<Aspect>('9:16');
@@ -86,6 +92,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   const [now, setNow] = useState(0);
   const [bgTab, setBgTab] = useState<Bg['type']>('pack');
   const [tab, setTab] = useState<Tab>('style');
+  const [focusShot, setFocusShot] = useState<string>();
   const [sel, setSel] = useState<LayerId | null>(null);
   const [busy, setBusy] = useState('');
   const [seg, setSeg] = useState<SegState>(segState());
@@ -428,7 +435,9 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     if (f) upd({ face: f }); else toast('Could not find the face automatically — tap between the eyes instead.');
   };
 
-  const reset = () => { setStage('drop'); setProject(null); setError(''); setExp({ p: 0, running: false }); };
+  const reset = () => { abortRef.current?.abort(); setStage('drop'); setProject(null); setError(''); setExp({ p: 0, running: false }); };
+  useEffect(() => { onStage?.(stage); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (newSignal) reset(); }, [newSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- views ----------
   if (stage === 'drop') {
@@ -562,7 +571,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       </div>
       <div className="ed">
         <Player url={url} edit={edit} pack={pack} W={dims.w} H={dims.h} face={project.face} captions={project.captions} look={look}
-          brolls={project.brolls ?? []} sel={sel} onSelect={(l) => { setSel(l); if (l) setTab('text'); }} onMove={(l, x, y) => setText(l, { x, y })} onTime={setNow} seekRef={seekRef} bed={bed} />
+          brolls={project.brolls ?? []} sel={sel} onSelect={(l) => { setSel(l); if (l) setTab('text'); }} onMove={(l, x, y) => setText(l, { x, y })} onTime={setNow} seekRef={seekRef} bed={bed}
+          onShot={(k) => { setFocusShot(k); setTab('shots'); }} />
         <div className="side">
           <div className="card">
             <div className="card-h"><div className="card-t">Export</div><div className="card-n">{fmt(edit.duration)} · {dims.w}×{dims.h}</div></div>
@@ -594,6 +604,8 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
 
           {tab === 'style' && (
             <>
+          <details className="sgroup" open>
+            <summary>Look</summary>
           <div className="card">
             <div className="card-h">
               <div className="card-t">Preset</div>
@@ -671,6 +683,21 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
             </div>
           </div>
           <div className="card">
+            <div className="card-h">
+              <div className="card-t">Caption template</div>
+              <button className={'toggle' + (project.captions ? ' on' : '')} onClick={() => upd({ captions: !project.captions })} aria-label="Captions on/off" />
+            </div>
+            <div className="capgrid">
+              <button className={'capchip' + (project.capStyle === 'auto' ? ' on' : '')} onClick={() => upd({ capStyle: 'auto' })}><b>Preset</b><span>{CAPTION_STYLES.find((c) => c.id === pack.capStyle)?.name}</span></button>
+              {CAPTION_STYLES.map((c) => (
+                <button key={c.id} className={'capchip' + (project.capStyle === c.id ? ' on' : '')} onClick={() => upd({ capStyle: c.id })} title={c.note}><b>{c.name}</b><span>{c.note}</span></button>
+              ))}
+            </div>
+          </div>
+          </details>
+          <details className="sgroup" open>
+            <summary>Motion</summary>
+          <div className="card">
             <div className="card-h"><div className="card-t row"><Icon name="sparkles" size={16} /> Motion</div><div className="card-n">{(project.motion ?? 'basic') === 'great' ? 'Great' : 'Basic'}</div></div>
             <div className="seg small">
               <button className={(project.motion ?? 'basic') === 'basic' ? 'on' : ''} onClick={() => upd({ motion: 'basic' })}>Basic</button>
@@ -683,18 +710,9 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
             </div>
             <div className="hint">{TEXT_LAYERS.find((l) => l.id === (project.textLayer ?? 'normal'))?.note}. Only one layer shows each line; the Normal caption stays in the SRT and XML.</div>
           </div>
-          <div className="card">
-            <div className="card-h">
-              <div className="card-t">Caption template</div>
-              <button className={'toggle' + (project.captions ? ' on' : '')} onClick={() => upd({ captions: !project.captions })} aria-label="Captions on/off" />
-            </div>
-            <div className="capgrid">
-              <button className={'capchip' + (project.capStyle === 'auto' ? ' on' : '')} onClick={() => upd({ capStyle: 'auto' })}><b>Preset</b><span>{CAPTION_STYLES.find((c) => c.id === pack.capStyle)?.name}</span></button>
-              {CAPTION_STYLES.map((c) => (
-                <button key={c.id} className={'capchip' + (project.capStyle === c.id ? ' on' : '')} onClick={() => upd({ capStyle: c.id })} title={c.note}><b>{c.name}</b><span>{c.note}</span></button>
-              ))}
-            </div>
-          </div>
+          </details>
+          <details className="sgroup" open>
+            <summary>Subject</summary>
           <div className="card">
             <div className="card-h">
               <div className="card-t row"><Icon name="image" size={16} /> Green screen {project.screen.detected && <span className="tag-b">detected</span>}</div>
@@ -736,6 +754,9 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
             </div>
             <div className="hint">{project.cutout === false ? 'Off. Turn on for a giant word behind the speaker, frame breaks and sticker shots.' : project.screen.on ? 'Uses your green-screen key for the cut-out.' : seg === 'loading' ? 'Loading the subject cut-out model (about 16 MB, first time only)…' : seg === 'failed' ? 'Subject cut-out could not load in this browser, so those shots fall back to plain frames. Try Chrome or Edge.' : 'Cuts out the speaker in your browser: text behind the head, frame breaks and stickers.'}</div>
           </div>
+          </details>
+          <details className="sgroup" open>
+            <summary>Frame</summary>
           <div className="card">
             <div className="card-h"><div className="card-t">Format</div></div>
             <div className="seg">{(['9:16', '4:5', '16:9'] as Aspect[]).map((a) => <button key={a} className={project.aspect === a ? 'on' : ''} onClick={() => upd({ aspect: a })}>{a}</button>)}</div>
@@ -750,6 +771,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
             )}
             <div className="hint">Tap <b>between the eyes</b>. Circle, punch-ins and splits keep that point centred.</div>
           </div>
+          </details>
             </>
           )}
 
@@ -762,7 +784,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
           {tab === 'shots' && (
             <div className="card">
               <div className="card-h"><div className="card-t">Shots</div><div className="card-n">{edit.shots.length} shots</div></div>
-              <ShotsPanel edit={edit} edits={project.shotEdits ?? {}} brolls={project.brolls ?? []} now={now} onEdit={shotEdit} onSeek={(t) => seekRef.current?.(t)} segNote={project.cutout !== false && !project.screen.on && seg === 'loading' ? 'Loading subject cut-out…' : ''} cutout={project.cutout !== false} />
+              <ShotsPanel edit={edit} edits={project.shotEdits ?? {}} brolls={project.brolls ?? []} now={now} onEdit={shotEdit} onSeek={(t) => seekRef.current?.(t)} segNote={project.cutout !== false && !project.screen.on && seg === 'loading' ? 'Loading subject cut-out…' : ''} cutout={project.cutout !== false} focus={focusShot} />
             </div>
           )}
 

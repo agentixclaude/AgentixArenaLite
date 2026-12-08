@@ -9,15 +9,9 @@ import { loadSegmenter } from '../lib/segment';
 import { load3D } from '../lib/three3d';
 import { BrollPreview, type BrollAsset } from '../lib/broll';
 import { audioCtx } from '../lib/sound';
+import { LAYOUT_NAMES, LAYOUT_COLORS, timelineBlocks, shotAt } from '../lib/timeline';
 
-const LAYOUT_COLORS: Record<string, string> = {
-  full: '#6b655c', punch: '#a39a8c', behind: '#c9a227', split: '#4f7df3', card: '#d97757', circle: '#7fbf8e', broll: '#b08bd8',
-  arch: '#e2b07a', polaroid: '#ece6da', band: '#5bb3b0', duotone: '#e0607e', frame: '#9aa7ff', sticker: '#f2d14b',
-};
-export const LAYOUT_NAMES: Record<string, string> = {
-  full: 'Talking head', punch: 'Punch-in', behind: 'Text behind', split: 'Split', card: 'Full graphic', circle: 'Circle', broll: 'B-roll',
-  arch: 'Arch window', polaroid: 'Polaroid', band: 'Cinema band', duotone: 'Duotone poster', frame: 'Frame break', sticker: 'Sticker',
-};
+export { LAYOUT_NAMES, LAYOUT_COLORS };
 
 type Look = Pick<RenderOpts, 'capStyle' | 'key' | 'bg' | 'photo' | 'text' | 'cutout' | 'motion' | 'textLayer'>;
 interface Props {
@@ -26,11 +20,13 @@ interface Props {
   onTime?: (t: number) => void; seekRef?: React.MutableRefObject<((t: number) => void) | null>;
   /** Music + effects in output time; gain matches the export's voice normalization. */
   bed?: { buf: AudioBuffer; gain: number } | null;
+  /** A click (not a drag) on the timeline opens that shot. */
+  onShot?: (key: string) => void;
 }
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
-export default function Player({ url, edit, pack, W, H, face, captions, look, brolls, sel, onSelect, onMove, onTime, seekRef, bed }: Props) {
+export default function Player({ url, edit, pack, W, H, face, captions, look, brolls, sel, onSelect, onMove, onTime, seekRef, bed, onShot }: Props) {
   const cv = useRef<HTMLCanvasElement>(null);
   const vid = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
@@ -167,10 +163,20 @@ export default function Player({ url, edit, pack, W, H, face, captions, look, br
     addEventListener('keydown', k); return () => removeEventListener('keydown', k);
   });
 
-  const scrubTo = (e: React.PointerEvent<HTMLDivElement>) => {
+  const tAt = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
-    seek(((e.clientX - r.left) / r.width) * edit.duration);
+    return ((e.clientX - r.left) / r.width) * edit.duration;
   };
+  const scrubTo = (e: React.PointerEvent<HTMLDivElement>) => seek(tAt(e));
+  const downX = useRef(0);
+  const tl = useRef<HTMLDivElement>(null);
+  const [trackPx, setTrackPx] = useState(600);
+  useEffect(() => {
+    const el = tl.current; if (!el) return;
+    const ro = new ResizeObserver(([en]) => setTrackPx(en.contentRect.width));
+    ro.observe(el); return () => ro.disconnect();
+  }, []);
+  const blocks = timelineBlocks(edit.shots, edit.duration, trackPx);
 
   // Canvas coordinates of a pointer event.
   const at = (e: React.PointerEvent) => {
@@ -222,15 +228,20 @@ export default function Player({ url, edit, pack, W, H, face, captions, look, br
           {playing ? <svg width="16" height="16" viewBox="0 0 16 16"><rect x="3" y="2" width="4" height="12" rx="1" fill="currentColor" /><rect x="9" y="2" width="4" height="12" rx="1" fill="currentColor" /></svg>
             : <svg width="16" height="16" viewBox="0 0 16 16"><path d="M4 2.5v11l9.5-5.5z" fill="currentColor" /></svg>}
         </button>
-        <div className="scrub" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); scrubTo(e); }} onPointerMove={(e) => { if (e.buttons) scrubTo(e); }}>
-          <div className="scrub-track">
-            {edit.shots.map((s, i) => <i key={i} style={{ width: `${((s.outE - s.outS) / edit.duration) * 100}%`, background: LAYOUT_COLORS[s.layout], opacity: 0.85, borderRight: '1px solid #0d0c0b' }} />)}
+        <div className="scrub" ref={tl}
+          onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); downX.current = e.clientX; scrubTo(e); }}
+          onPointerMove={(e) => { if (e.buttons) scrubTo(e); }}
+          onPointerUp={(e) => { if (Math.abs(e.clientX - downX.current) >= 4) return; const i = shotAt(edit.shots, tAt(e)); if (i >= 0) onShot?.(edit.shots[i].key); }}>
+          <div className="tl-kw">
+            {blocks.map((b) => <span key={b.key} style={{ left: `${b.leftPct}%`, width: `${b.widthPct}%` }} title={`${b.name} · ${b.kw}`}>{b.showLabel ? b.kw : ''}</span>)}
+          </div>
+          <div className="tl-blk">
+            {blocks.map((b) => <span key={b.key} style={{ left: `${b.leftPct}%`, width: `${b.widthPct}%`, background: b.color }} title={`${b.name} · ${b.kw}`}>{b.showLabel ? b.name : ''}</span>)}
           </div>
           <div className="scrub-head" style={{ left: `${(t / Math.max(0.01, edit.duration)) * 100}%` }} />
         </div>
         <div className="time">{fmt(t)} / {fmt(edit.duration)}</div>
       </div>
-      <div className="legend">{Object.keys(LAYOUT_COLORS).filter((k) => edit.shots.some((s) => s.layout === k)).map((k) => <span key={k}><b style={{ background: LAYOUT_COLORS[k] }} />{LAYOUT_NAMES[k]}</span>)}</div>
       <div className="hint" style={{ marginTop: 0 }}>Click any text on the video to select it, drag to move it.</div>
     </div>
   );

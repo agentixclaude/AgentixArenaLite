@@ -1,12 +1,15 @@
 import { useState } from 'react';
-import { authConfigured, previewBypassAllowed, signInGoogle, signInEmail, enterPreview, allowedDomains, type ProUser } from '../../lib/auth';
+import { authConfigured, previewBypassAllowed, signInGoogle, signInEmail, enterPreview, allowedDomains, takeRefused, type ProUser } from '../../lib/auth';
 import Icon from '../../components/Icon';
 
-export default function ProLogin({ onUser, onLite }: { onUser: (u: ProUser) => void; onLite: () => void }) {
+export default function ProLogin({ onUser }: { onUser: (u: ProUser) => void }) {
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const doms = allowedDomains().map((d) => '@' + d).join(', ');
+  const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(() => {
+    const r = takeRefused();
+    return r ? { ok: false, t: `${r} isn't a team account. Use your ${allowedDomains().map((d) => '@' + d).join(' or ')} email.` } : null;
+  });
 
   const google = async () => { setBusy(true); const e = await signInGoogle(); if (e) { setMsg({ ok: false, t: e }); setBusy(false); } };
   const magic = async (ev: React.FormEvent) => {
@@ -21,7 +24,7 @@ export default function ProLogin({ onUser, onLite }: { onUser: (u: ProUser) => v
   return (
     <div className="login">
       <section className="login-l">
-        <div className="kicker">Agentix Arena Pro</div>
+        <div className="kicker">Agentix Arena</div>
         <h1>The director workflow, <span className="hl">behind one login.</span></h1>
         <p className="lede" style={{ margin: 0, maxWidth: 520 }}>Trained styles, beat-by-beat plans, revision patches and QC history live on your account and sync across every team Mac.</p>
         <div className="roles">
@@ -32,7 +35,7 @@ export default function ProLogin({ onUser, onLite }: { onUser: (u: ProUser) => v
       </section>
       <section className="login-r">
         <form className="login-form" onSubmit={magic}>
-          <h2>Sign in to Pro</h2>
+          <h2>Sign in to Agentix Arena</h2>
           <button type="button" className="btn btn-lg btn-o w100" onClick={google} disabled={busy || !authConfigured}>
             <Icon name="star" size={17} /> Continue with Google
           </button>
@@ -41,18 +44,17 @@ export default function ProLogin({ onUser, onLite }: { onUser: (u: ProUser) => v
             <input id="pro-email" className="input" type="email" autoComplete="email" placeholder="name@ugenticai.com" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!authConfigured} />
           </label>
           <button type="submit" className="btn btn-lg btn-g w100" disabled={busy || !authConfigured}><Icon name="mail" size={17} /> Email me a sign-in link</button>
-          <p className="note">Pro opens for {doms} and invited emails. Everyone else keeps Lite and can ask an admin for access.</p>
+          <p className="note">Open to {doms} and invited emails. Ask an admin for access.</p>
           {msg && <div className={msg.ok ? 'card note' : 'err'} role="status">{msg.t}</div>}
           {!authConfigured && (
             <div className="card note" role="status">
               Sign-in isn't connected on this deploy yet (needs the Supabase keys in Vercel).
-              {previewBypassAllowed && <> This is a preview build, so you can review Pro without signing in.</>}
+              {previewBypassAllowed && <> This is a preview build, so you can review it without signing in.</>}
             </div>
           )}
           {previewBypassAllowed && (
-            <button type="button" className="btn btn-g w100" onClick={() => onUser(enterPreview())}><Icon name="play" size={16} /> Open Pro in preview mode</button>
+            <button type="button" className="btn btn-g w100" onClick={() => onUser(enterPreview())}><Icon name="play" size={16} /> Open in preview mode</button>
           )}
-          <button type="button" className="btn btn-sm w100" style={{ color: 'var(--mute)' }} onClick={onLite}>Continue with Lite instead</button>
         </form>
       </section>
     </div>

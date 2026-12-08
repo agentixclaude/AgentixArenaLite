@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { LayoutKind } from '../../lib/packs';
 import { CARD_KINDS, type Edit, type ShotEdit, type CardKind } from '../../lib/style';
 import type { BrollAsset } from '../../lib/broll';
@@ -7,6 +8,8 @@ import Icon from '../../components/Icon';
 interface Props {
   edit: Edit; edits: Record<string, ShotEdit>; brolls: BrollAsset[]; now: number;
   onEdit: (key: string, patch: ShotEdit | null) => void; onSeek: (t: number) => void; segNote: string; cutout: boolean;
+  /** Shot opened from the timeline: outlined and scrolled into view. */
+  focus?: string;
 }
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
@@ -24,9 +27,13 @@ function textOf(s: Edit['shots'][number]) {
   return '';
 }
 
-export default function ShotsPanel({ edit, edits, brolls, now, onEdit, onSeek, segNote, cutout }: Props) {
+export default function ShotsPanel({ edit, edits, brolls, now, onEdit, onSeek, segNote, cutout, focus }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focus) box.current?.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [focus]);
   return (
-    <div className="shots">
+    <div className="shots" ref={box}>
       {segNote && <div className="note" style={{ marginBottom: 8 }}>{segNote}</div>}
       {edit.shots.map((s, i) => {
         const e = edits[s.key] ?? {};
@@ -34,7 +41,7 @@ export default function ShotsPanel({ edit, edits, brolls, now, onEdit, onSeek, s
         const txt = textOf(s);
         const canText = !!txt || s.layout === 'behind';
         return (
-          <div key={s.key} className={'shot' + (on ? ' now' : '')}>
+          <div key={s.key} data-key={s.key} className={'shot' + (on ? ' now' : '') + (s.key === focus ? ' focus' : '')}>
             <div className="shot-h">
               <button className="shot-n" onClick={() => onSeek(s.outS + 0.02)} title="Jump here">{String(i + 1).padStart(2, '0')}</button>
               <span className="shot-t" onClick={() => onSeek(s.outS + 0.02)}>{fmt(s.outS)}–{fmt(s.outE)}</span>
