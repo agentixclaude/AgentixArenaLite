@@ -107,7 +107,7 @@ export default function App() {
       <main className="main">
         {pro && (
           !authReady ? <div className="page"><p className="note">Checking sign-in…</p></div>
-          : !proOpen ? <ProLogin onUser={setUser} onLite={() => setTab('create')} />
+          : !proOpen ? <ProLogin onUser={setUser} />
           : proTab === 'plan' ? <PlanDoc toast={toast} onLite={() => setTab('create')} />
           : <StyleTrainer toast={toast} />
         )}
