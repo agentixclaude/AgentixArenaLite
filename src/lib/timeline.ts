@@ -1,0 +1,31 @@
+// Named timeline under the player: one block per shot, its layout name and its spoken keyword.
+
+export const LAYOUT_COLORS: Record<string, string> = {
+  full: '#6b655c', punch: '#a39a8c', behind: '#c9a227', split: '#4f7df3', card: '#d97757', circle: '#7fbf8e', broll: '#b08bd8',
+  arch: '#e2b07a', polaroid: '#ece6da', band: '#5bb3b0', duotone: '#e0607e', frame: '#9aa7ff', sticker: '#f2d14b',
+};
+export const LAYOUT_NAMES: Record<string, string> = {
+  full: 'Talking head', punch: 'Punch-in', behind: 'Text behind', split: 'Split', card: 'Full graphic', circle: 'Circle', broll: 'B-roll',
+  arch: 'Arch window', polaroid: 'Polaroid', band: 'Cinema band', duotone: 'Duotone poster', frame: 'Frame break', sticker: 'Sticker',
+};
+
+export interface TlShot { key: string; outS: number; outE: number; layout: string; kw: string }
+export interface TlBlock { key: string; leftPct: number; widthPct: number; name: string; kw: string; color: string; showLabel: boolean }
+
+export function timelineBlocks(shots: TlShot[], duration: number, trackPx: number, minLabelPx = 56): TlBlock[] {
+  const pct = (s: number) => (duration > 0 ? (s * 100) / duration : 0);
+  return shots.map((s) => {
+    const widthPct = pct(s.outE - s.outS);
+    return {
+      key: s.key, leftPct: pct(s.outS), widthPct, kw: s.kw,
+      name: LAYOUT_NAMES[s.layout] ?? s.layout, color: LAYOUT_COLORS[s.layout] ?? '#6b655c',
+      showLabel: (widthPct / 100) * trackPx >= minLabelPx,
+    };
+  });
+}
+
+export function shotAt(shots: TlShot[], t: number): number {
+  if (!shots.length) return -1;
+  const i = shots.findIndex((s) => t < s.outE);
+  return i < 0 ? shots.length - 1 : i;
+}
