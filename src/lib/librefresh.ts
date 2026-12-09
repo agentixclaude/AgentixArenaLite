@@ -1,16 +1,28 @@
 // Refresh rules for the Drive library index: folder → tab, auto tags, merge that keeps hand tags, CSV out, BPM.
 // Pure. Its only runtime import is the sibling libindex.ts (also pure), so `node --test` and the script load it.
 import type { LibRow, LibTab } from './libindex.ts';
-import { INDEX_COLUMNS } from './libindex.ts';
+import { INDEX_COLUMNS, parseCsv } from './libindex.ts';
 
 export const FOLDER_TABS: Record<string, LibTab> = {
   'B-Rolls': 'broll', 'SFX': 'sfx', 'Background Audio': 'music',
   'Static Images for Green Screen swap': 'backgrounds', 'Lower Third': 'lower', 'Video Templates': 'templates',
 };
 
+const bare = (seg: string) => seg.replace(/\s*\(\d+\)\s*$/, '').trim();
+
 export function tabOf(folderPath: string): LibTab | null {
-  const top = folderPath.split('/')[0].replace(/\s*\(\d+\)\s*$/, '').trim();
+  const top = bare(folderPath.split('/')[0]);
   return Object.hasOwn(FOLDER_TABS, top) ? FOLDER_TABS[top] : null;
+}
+
+export const EXCLUDED_FOLDERS = ['Subtitles', 'Images Ai model Training'];
+
+// Folder names from the drive root down. A tab folder counts only at the root or inside one container folder.
+export function libraryPath(segs: string[]): string {
+  if (segs.some((s) => EXCLUDED_FOLDERS.includes(bare(s)))) return '';
+  if (segs.length && tabOf(segs[0])) return segs.join('/');
+  if (segs.length > 1 && tabOf(segs[1])) return segs.slice(1).join('/');
+  return '';
 }
 
 export const isJunk = (name: string) => name.startsWith('._') || name.endsWith('.cfa') || name === '.DS_Store';
@@ -88,4 +100,36 @@ export function colourName(r: number, g: number, b: number): string {
   if (h >= 15 && h < 45 && l < 0.4) return 'brown';
   const bands: [number, string][] = [[15, 'red'], [40, 'orange'], [70, 'yellow'], [160, 'green'], [195, 'teal'], [255, 'blue'], [290, 'purple'], [345, 'pink'], [360, 'red']];
   return bands.find(([top]) => h < top)![1];
+}
+
+// Save guards: refuse to drop >20% of the sheet's rows (unless forced) or to write over a sheet missing key headers.
+export function dropGuard(oldCount: number, keptCount: number, force: boolean): string | null {
+  const dropped = oldCount - keptCount;
+  if (force || !oldCount || dropped <= 0.2 * oldCount) return null;
+  return `Refusing to save: ${dropped} of ${oldCount} sheet rows are gone from Drive (over 20%). Re-run with --force if that is expected.`;
+}
+
+export function headerProblem(csv: string): string | null {
+  const head = parseCsv(csv.replace(/^\uFEFF/, ''))[0];
+  if (!head) return null;
+  const have = new Set(head.map((h) => h.trim()));
+  const missing = ['id', 'tab', ...TAG_COLUMNS].filter((c) => !have.has(c));
+  return missing.length ? `Refusing to save: the sheet has no ${missing.join(', ')} column (renamed?).` : null;
+}
+
+export function nameMismatches(written: LibRow[], read: LibRow[]): number {
+  const got = new Map(read.map((r) => [r.id, r.name]));
+  return written.filter((r) => got.get(r.id) !== r.name).length;
+}
+
+// Counts failures; `stopped` after 5 in a row. fail() returns true only for the first failure, so callers log it once.
+export function failGate() {
+  let streak = 0;
+  const g = {
+    failed: 0, first: '',
+    get stopped() { return streak >= 5; },
+    ok() { streak = 0; },
+    fail(msg: string) { g.failed++; streak++; if (g.first) return false; g.first = msg; return true; },
+  };
+  return g;
 }

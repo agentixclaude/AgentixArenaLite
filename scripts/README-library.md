@@ -6,3 +6,4 @@
 4. **`--colour`** fills empty `colour` cells from the thumbnail's average colour; **`--bpm`** fills empty `bpm` cells for Music.
 5. **`--export-thumbs <dir>`** writes `<id>.jpg` for rows missing `mood` or `people`, for Claude to look at in batches.
 6. **`--apply-tags <file.csv>`** (columns `id,mood,people`) fills only empty cells; `--help` lists everything without touching the network.
+7. **Sheet rules:** the script owns the sheet's first tab and its 19 columns. Extra columns or extra tabs you add are overwritten on the next save. Hand-typed tag cells are kept, even ones typed during a long run. It refuses to save if a key header is renamed, or if over 20% of the rows vanished from Drive (`--force` overrides). A pass stops after 5 failures in a row.

@@ -9,7 +9,8 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { rowsFromCsv, parseCsv, LIB_TABS } from '../src/lib/libindex.ts';
-import { tabOf, isJunk, orientationOf, subjectOf, mergeRows, toCsv, estimateBpm, colourName, TAG_COLUMNS } from '../src/lib/librefresh.ts';
+import { tabOf, isJunk, orientationOf, subjectOf, mergeRows, toCsv, estimateBpm, colourName, TAG_COLUMNS,
+  libraryPath, dropGuard, headerProblem, nameMismatches, failGate } from '../src/lib/librefresh.ts';
 
 const HELP = `Usage: node scripts/refresh-library.mjs [--drive <id>] [modes]
 
@@ -20,6 +21,7 @@ Every run lists the Shared Drive and merges it into the "Agentix Library Index" 
   --bpm                  fill empty bpm cells for Music rows
   --export-thumbs <dir>  write <id>.jpg for rows with empty mood or people
   --apply-tags <file>    CSV with columns id,mood,people; fills only empty cells
+  --force                save even if over 20% of the sheet's rows are gone from Drive
   --help                 this text
 Drive id: --drive <id>, or VITE_LIBRARY_DRIVE_ID in .env.local.
 Setup: .agentix/oauth-client.json (desktop OAuth client); the token is cached in .agentix/token.json.`;
@@ -146,9 +148,16 @@ function ffmpeg(args, input) {
   });
 }
 
-async function pool(items, n, fn) {
+async function pool(items, n, fn, stop) {
   let i = 0;
-  await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) await fn(items[i++]); }));
+  await Promise.all(Array.from({ length: n }, async () => { while (i < items.length && !stop()) await fn(items[i++]); }));
+}
+// Per-file errors: print the first one (ids only, never names); stop a pass after 5 failures in a row.
+const report = (label, g, e) => { if (g.fail(String(e?.message ?? e).slice(0, 200))) console.error(`\n${label}: first error: ${g.first}`); };
+const stopIf = (label, g) => { if (g.stopped) throw new Error(`${label}: stopped after 5 failures in a row. First error: ${g.first}`); };
+
+if (['--colour', '--bpm', '--previews'].some((f) => argv.includes(f))) {
+  await ffmpeg(['-version']).catch((e) => { throw new Error(`ffmpeg is needed for --colour/--bpm/--previews: ${e.message}`); });
 }
 const progress = (label, done, total) => process.stdout.write(`\r${label} ${done}/${total}${done === total ? '\n' : ''}`);
 
@@ -158,8 +167,7 @@ const folders = new Map(files.filter((f) => f.mimeType === FOLDER).map((f) => [f
 const pathOf = (id) => {
   const segs = [];
   for (let f = folders.get(id); f; f = folders.get(f.parents?.[0])) segs.unshift(f.name);
-  const i = segs.findIndex((s) => tabOf(s)); // tab folders may sit one level down (e.g. inside a team folder)
-  return i < 0 ? '' : segs.slice(i).join('/');
+  return libraryPath(segs);
 };
 const thumbs = new Map();
 const fresh = [];
@@ -182,22 +190,33 @@ if (!fresh.length) throw new Error('No assets found under the library folders: c
 // ---------- 2. find the sheet, merge with what the team already tagged ----------
 const q = `name='${SHEET_NAME}' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false`;
 let sheetId = (await listAll(q, 'id'))[0]?.id ?? null;
-let old = [];
-if (sheetId) {
-  const csv = await (await api(`${API}/files/${sheetId}/export?mimeType=text/csv&${ALL}`)).text();
-  old = rowsFromCsv(csv);
-  // a renamed id/tab header would read as zero rows and wipe every hand tag
-  if (!old.length && parseCsv(csv).length > 1) throw new Error('The sheet has rows but none parse (id/tab header renamed?). Not overwriting.');
+const exportCsv = async () => (await api(`${API}/files/${sheetId}/export?mimeType=text/csv&${ALL}`)).text();
+async function readSheet() {
+  if (!sheetId) return [];
+  const csv = await exportCsv();
+  const problem = headerProblem(csv);
+  if (problem) throw new Error(problem);
+  const got = rowsFromCsv(csv);
+  // headers intact but no row parses (e.g. every tab value rewritten): saving would wipe every hand tag
+  if (!got.length && parseCsv(csv).length > 1) throw new Error('Refusing to save: the sheet has rows but none parse.');
+  return got;
 }
+const old = await readSheet();
 const rows = mergeRows(old, fresh);
 let kept = 0;
 rows.forEach((r, i) => { kept += TAG_COLUMNS.filter((c) => r[c] !== fresh[i][c]).length; });
 const freshIds = new Set(fresh.map((r) => r.id)), dropped = old.filter((o) => !freshIds.has(o.id)).length;
+const refuse = dropGuard(old.length, old.length - dropped, argv.includes('--force'));
+if (refuse) throw new Error(refuse);
 
+// Re-reads the sheet first, so tags the team typed during a long run win; our preview_id and Drive fields stay.
 async function save() {
+  if (sheetId) mergeRows(await readSheet(), rows).forEach((m, i) => Object.assign(rows[i], m));
   const csv = toCsv(rows);
   if (sheetId) await api(`${UP}/files/${sheetId}?uploadType=media&${ALL}`, { method: 'PATCH', headers: { 'content-type': 'text/csv' }, body: csv });
   else sheetId = await create({ name: SHEET_NAME, mimeType: 'application/vnd.google-apps.spreadsheet', parents: [DRIVE] }, 'text/csv', csv);
+  const changed = nameMismatches(rows, rowsFromCsv(await exportCsv()));
+  if (changed) console.warn(`\nWarning: ${changed} names read back differently after the Sheets import (formula or date conversion?).`);
 }
 await save();
 console.log(`Indexed ${rows.length} assets: ${LIB_TABS.map((t) => `${t.name} ${rows.filter((r) => r.tab === t.id).length}`).join(', ')}`);
@@ -227,16 +246,18 @@ const thumbBytes = async (id) => Buffer.from(await (await api(thumbs.get(id))).a
 
 if (argv.includes('--colour')) {
   const todo = rows.filter((r) => !r.colour.trim() && thumbs.has(r.id));
-  let done = 0, failed = 0;
+  const g = failGate();
+  let done = 0;
   await pool(todo, 6, async (r) => {
     try {
       const px = await ffmpeg(['-i', 'pipe:0', '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], await thumbBytes(r.id));
-      r.colour = colourName(px[0], px[1], px[2]);
-    } catch { failed++; }
+      r.colour = colourName(px[0], px[1], px[2]); g.ok();
+    } catch (e) { report('colour', g, e); }
     progress('colour', ++done, todo.length);
-  });
+  }, () => g.stopped);
   await save();
-  console.log(`Colour: ${todo.length - failed} set, ${failed} failed.`);
+  stopIf('colour', g);
+  console.log(`Colour: ${done - g.failed} set, ${g.failed} failed.`);
 }
 
 const work = mkdtempSync(join(tmpdir(), 'agentix-lib-'));
@@ -244,20 +265,23 @@ process.on('exit', () => rmSync(work, { recursive: true, force: true }));
 
 if (argv.includes('--bpm')) {
   const todo = rows.filter((r) => r.tab === 'music' && r.bpm === null);
-  let done = 0, failed = 0;
+  const g = failGate();
+  let done = 0, short = 0;
   for (const r of todo) {
+    if (g.stopped) break;
     const src = join(work, r.id);
     try {
       await download(r.id, src);
       const raw = await ffmpeg(['-t', '60', '-i', src, '-ac', '1', '-ar', '11025', '-f', 'f32le', '-']);
       const pcm = new Float32Array(new Uint8Array(raw).buffer, 0, raw.length >> 2);
-      r.bpm = estimateBpm(pcm, 11025);
-      if (r.bpm === null) failed++;
-    } catch { failed++; } finally { rmSync(src, { force: true }); }
+      r.bpm = estimateBpm(pcm, 11025); g.ok();
+      if (r.bpm === null) short++;
+    } catch (e) { report('bpm', g, e); } finally { rmSync(src, { force: true }); }
     progress('bpm', ++done, todo.length);
   }
   await save();
-  console.log(`BPM: ${todo.length - failed} set, ${failed} failed or too short.`);
+  stopIf('bpm', g);
+  console.log(`BPM: ${done - g.failed - short} set, ${short} too short, ${g.failed} failed.`);
 }
 
 if (argv.includes('--previews')) {
@@ -266,20 +290,23 @@ if (argv.includes('--previews')) {
   const previews = (await listAll(pq, 'id'))[0]?.id ?? (await json(`${API}/files?${ALL}&fields=id`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '_previews', mimeType: FOLDER, parents: [DRIVE] }),
   })).id;
-  let done = 0, failed = 0;
+  const g = failGate();
+  let done = 0;
   for (const r of todo) {
+    if (g.stopped) break;
     const src = join(work, r.id), out = join(work, `${r.id}.mp4`);
     try {
       await download(r.id, src);
       await ffmpeg(['-ss', '1', '-t', '3', '-i', src, '-an', '-vf', 'scale=-2:360', '-c:v', 'libx264', '-crf', '30', '-preset', 'veryfast', '-movflags', '+faststart', out]);
       if (!statSync(out).size) throw new Error('empty preview');
-      r.preview_id = await create({ name: `${r.id}.mp4`, parents: [previews] }, 'video/mp4', readFileSync(out));
-    } catch { failed++; } finally { rmSync(src, { force: true }); rmSync(out, { force: true }); }
+      r.preview_id = await create({ name: `${r.id}.mp4`, parents: [previews] }, 'video/mp4', readFileSync(out)); g.ok();
+    } catch (e) { report('previews', g, e); } finally { rmSync(src, { force: true }); rmSync(out, { force: true }); }
     progress('previews', ++done, todo.length);
     if (done % 50 === 0) await save(); // resumable: a re-run skips rows that already have preview_id
   }
   await save();
-  console.log(`Previews: ${todo.length - failed} made, ${failed} failed.`);
+  stopIf('previews', g);
+  console.log(`Previews: ${done - g.failed} made, ${g.failed} failed.`);
 }
 
 const thumbDir = opt('--export-thumbs');
@@ -287,10 +314,12 @@ if (thumbDir !== null) {
   if (!thumbDir || thumbDir.startsWith('--')) throw new Error('--export-thumbs needs a directory');
   mkdirSync(thumbDir, { recursive: true });
   const todo = rows.filter((r) => (!r.mood.trim() || r.people === null) && thumbs.has(r.id) && !existsSync(join(thumbDir, `${r.id}.jpg`)));
-  let done = 0, failed = 0;
+  const g = failGate();
+  let done = 0;
   await pool(todo, 6, async (r) => {
-    try { writeFileSync(join(thumbDir, `${r.id}.jpg`), await thumbBytes(r.id)); } catch { failed++; }
+    try { writeFileSync(join(thumbDir, `${r.id}.jpg`), await thumbBytes(r.id)); g.ok(); } catch (e) { report('thumbs', g, e); }
     progress('thumbs', ++done, todo.length);
-  });
-  console.log(`Thumbnails: ${todo.length - failed} written to ${thumbDir}, ${failed} failed.`);
+  }, () => g.stopped);
+  stopIf('thumbs', g);
+  console.log(`Thumbnails: ${done - g.failed} written to ${thumbDir}, ${g.failed} failed.`);
 }
