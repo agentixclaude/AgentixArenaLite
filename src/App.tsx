@@ -7,6 +7,8 @@ import { currentUser, onAuthChange, signOut, type ProUser } from './lib/auth';
 import { parseRoute, routeHash, stageTab, readyNotice, canonicalHash, newVideoBlocked, signOutNeedsConfirm, type Tab, type MoreSub } from './lib/route';
 import ProLogin from './views/pro/ProLogin';
 import More from './views/More';
+import type { LibTab } from './lib/libindex';
+import type { LibRowLike } from './lib/libuse';
 
 const Icon = {
   projects: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M8 4v5" /></svg>,
@@ -30,6 +32,7 @@ export default function App() {
   const [stage, setStage] = useState<Stage>('drop');
   const [newSignal, setNewSignal] = useState(0);
   const [exporting, setExporting] = useState(false);
+  const [useSignal, setUseSignal] = useState<{ n: number; row: LibRowLike; blob: Blob; shot?: string } | null>(null);
   const shellMounted = useRef(false);
   const [msg, setMsg] = useState('');
   const [act, setAct] = useState<ToastAction | null>(null);
@@ -67,6 +70,10 @@ export default function App() {
     addEventListener('hashchange', h);
     return () => removeEventListener('hashchange', h);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    // dev only: try Library → Use from the console before the Library screen sends it
+    if (import.meta.env.DEV) (window as any).__aalUse = (blob: Blob, name: string, tab: LibTab | 'stock', shot?: string) => setUseSignal((s) => ({ n: (s?.n ?? 0) + 1, row: { id: 'dev:' + name, name, tab }, blob, shot }));
+  }, []);
   useEffect(() => {
     currentUser().then((u) => { setUser(u); setAuthReady(true); }).catch(() => setAuthReady(true));
     return onAuthChange((u) => setUser(u));
@@ -110,7 +117,8 @@ export default function App() {
         ) : (
           <>
             <div style={{ display: showCreate ? 'block' : 'none' }}>
-              <Create defaultPack={defaultPack} defaultCap={defaultCap} openId={openId} onOpened={() => setOpenId(null)} onSaved={refresh} toast={toast} onStage={onStage} newSignal={newSignal} onBusy={setExporting} />
+              <Create defaultPack={defaultPack} defaultCap={defaultCap} openId={openId} onOpened={() => setOpenId(null)} onSaved={refresh} toast={toast} onStage={onStage} newSignal={newSignal} onBusy={setExporting}
+                useSignal={useSignal ?? undefined} onUsed={(m) => toast(m, { label: 'Open editor', run: () => go('editor') })} />
             </div>
             {tab === 'projects' && <Projects onOpen={(id) => { setOpenId(id); go('editor'); }} onChange={refresh} />}
             {tab === 'editor' && stage === 'drop' && (

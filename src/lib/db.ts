@@ -8,6 +8,7 @@ import type { BrollAsset } from './broll';
 import type { SoundSettings } from './sound';
 import type { GroupId, HookStyle, MotifId } from './looks';
 import type { BaseBg } from './basebg';
+import type { UserSfx } from './libuse';
 
 export interface Project {
   id: string;
@@ -49,19 +50,21 @@ export interface Project {
   sound?: Partial<SoundSettings>;
   /** The user's own music track, kept with the project. */
   music?: { name: string; blob: Blob | null };
+  /** Sound effects the user placed from the library, mixed into the bed at their time. */
+  userSfx?: UserSfx[];
   /** Motion quality: 'basic' (default) or 'great' (strong easing, letter stagger, motion blur on export). */
   motion?: import('./motion').MotionQuality;
   /** Text layer: 'normal' (default), 'graphics', 'typo' or 'auto' (per scene). */
   textLayer?: import('./motion').TextLayer;
 }
 
-export type ProjectMeta = Omit<Project, 'file' | 'words' | 'photo' | 'canvasPhoto' | 'brolls' | 'music'> & { hasVideo: boolean };
+export type ProjectMeta = Omit<Project, 'file' | 'words' | 'photo' | 'canvasPhoto' | 'brolls' | 'music' | 'userSfx'> & { hasVideo: boolean };
 
 const isQuota = (e: unknown) => e instanceof DOMException && (e.name === 'QuotaExceededError' || e.code === 22);
 
 async function writeRaw(p: Project) {
   await set('p:' + p.id, p);
-  const { file, words: _w, photo: _p, canvasPhoto: _c, brolls: _b, music: _m, ...meta } = p;
+  const { file, words: _w, photo: _p, canvasPhoto: _c, brolls: _b, music: _m, userSfx: _u, ...meta } = p;
   await set('m:' + p.id, { ...meta, hasVideo: !!file } as ProjectMeta);
 }
 
@@ -88,7 +91,7 @@ export async function saveProject(p: Project): Promise<{ freed: string[] }> {
 export async function removeVideo(id: string) {
   const full = (await get('p:' + id)) as Project | undefined;
   if (!full) return;
-  await writeRaw({ ...full, file: null, photo: null, canvasPhoto: null, brolls: full.brolls?.map((b) => ({ ...b, blob: null })), music: full.music ? { ...full.music, blob: null } : undefined });
+  await writeRaw({ ...full, file: null, photo: null, canvasPhoto: null, brolls: full.brolls?.map((b) => ({ ...b, blob: null })), music: full.music ? { ...full.music, blob: null } : undefined, userSfx: undefined });
 }
 
 export async function loadProject(id: string) {

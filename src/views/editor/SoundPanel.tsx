@@ -14,12 +14,15 @@ interface Props {
   upload: { name: string } | null;
   onUpload: (f: File) => void;
   onClearUpload: () => void;
+  /** Effects placed from the library, each at its own time. */
+  userSfx: { name: string; t: number }[];
+  onRemoveUserSfx: (i: number) => void;
   status: string;
 }
 
 type Cat = MusicCat | 'auto' | 'upload';
 
-export default function SoundPanel({ s, set, group, groupName, events, upload, onUpload, onClearUpload, status }: Props) {
+export default function SoundPanel({ s, set, group, groupName, events, upload, onUpload, onClearUpload, userSfx, onRemoveUserSfx, status }: Props) {
   const auto = autoTrack(group);
   const on = s.music !== 'off';
   const initial: Cat = s.music === 'upload' ? 'upload' : s.music === 'auto' || s.music === 'off' ? 'auto' : trackById(s.music).cat;
@@ -114,6 +117,17 @@ export default function SoundPanel({ s, set, group, groupName, events, upload, o
             </div>
           ))}
         </div>
+        {userSfx.length > 0 && (
+          <div className="trks" style={{ marginTop: 12 }}>
+            {userSfx.map((u, i) => (
+              <div key={i + ':' + u.name} className="trk on">
+                <span className="trk-p static"><Icon name="wave" size={13} /></span>
+                <div className="trk-b"><b>{u.name}</b><span>From the library · at {Math.floor(u.t / 60)}:{String(Math.floor(u.t % 60)).padStart(2, '0')}</span></div>
+                <button className="trk-x" onClick={() => onRemoveUserSfx(i)} aria-label={`Remove ${u.name}`}><Icon name="trash" size={14} /></button>
+              </div>
+            ))}
+          </div>
+        )}
         <label className="slider" style={{ marginTop: 12 }}>Effects level<input type="range" min={0.1} max={1} step={0.05} value={s.sfxVol} onChange={(e) => set({ sfxVol: +e.target.value })} /></label>
         <div className="hint">Pick one or two. They land on layout changes and titles, never more than one of a kind every 2 s.</div>
       </div>

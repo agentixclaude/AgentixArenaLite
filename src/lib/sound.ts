@@ -18,7 +18,7 @@ export interface SoundSettings {
 }
 export const SOUND_DEFAULT: SoundSettings = { music: 'auto', musicVol: 0.5, duck: true, sfx: ['whoosh', 'click'], sfxVol: 0.5 };
 export const soundOf = (s?: Partial<SoundSettings> | null): SoundSettings => ({ ...SOUND_DEFAULT, ...(s ?? {}) });
-export const soundOn = (s: SoundSettings) => s.music !== 'off' || s.sfx.length > 0;
+export const soundOn = (s: SoundSettings, userSfxCount = 0) => s.music !== 'off' || s.sfx.length > 0 || userSfxCount > 0;
 
 export const MUSIC_CATS: { id: MusicCat; name: string }[] = [
   { id: 'calm', name: 'Calm' }, { id: 'lofi', name: 'Lo-fi' }, { id: 'upbeat', name: 'Upbeat' },
@@ -646,14 +646,24 @@ function tile(src: AudioBuffer, loopSamples: number, len: number, L: Float32Arra
   }
 }
 
+/** Add `buf` × `g` into L/R from sample `start`, clipped to the bed. */
+function addAt(L: Float32Array, R: Float32Array, buf: AudioBuffer, start: number, g: number) {
+  const a = buf.getChannelData(0), b = buf.numberOfChannels > 1 ? buf.getChannelData(1) : a;
+  for (let i = 0; i < a.length; i++) {
+    const j = start + i;
+    if (j < 0 || j >= L.length) continue;
+    L[j] += a[i] * g; R[j] += b[i] * g;
+  }
+}
+
 export interface Bed { buf: AudioBuffer; events: SfxEvent[]; track: Track | null }
 
 /**
  * Music + effects for the whole edit, already set against the voice (voice is normalized to about -16 dBFS RMS):
  * music sits ~15 dB under speech when ducked, ~7 dB under in gaps and at the end, effects ~2–4 dB under the voice peaks.
  */
-export async function buildBed(edit: Edit, s: SoundSettings, o: { sr: number; group: GroupId | string; upload?: AudioBuffer | null }): Promise<Bed | null> {
-  if (!soundOn(s)) return null;
+export async function buildBed(edit: Edit, s: SoundSettings, o: { sr: number; group: GroupId | string; upload?: AudioBuffer | null; user?: { t: number; buf: AudioBuffer }[] }): Promise<Bed | null> {
+  if (!soundOn(s, o.user?.length ?? 0)) return null;
   const sr = o.sr;
   const len = Math.max(1, Math.round(edit.duration * sr));
   const L = new Float32Array(len), R = new Float32Array(len);
@@ -688,17 +698,16 @@ export async function buildBed(edit: Edit, s: SoundSettings, o: { sr: number; gr
 
   const events = sfxEvents(edit, s.sfx);
   const fxVol = dB(20 * Math.log10(clamp(s.sfxVol, 0.05, 1) / 0.5));
+  const duckAt = (t: number) => 1 - 0.3 * envAt(Math.max(0, Math.round(t * sr)));
   for (const e of events) {
     const fx = await renderSfx(e.id, sr);
-    const a = fx.buf.getChannelData(0), b = fx.buf.numberOfChannels > 1 ? fx.buf.getChannelData(1) : a;
-    const start = Math.round((e.t - fx.anchor) * sr);
-    const duck = 1 - 0.3 * envAt(Math.max(0, Math.round(e.t * sr)));
-    const g = fx.level * fxVol * duck;
-    for (let i = 0; i < a.length; i++) {
-      const j = start + i;
-      if (j < 0 || j >= len) continue;
-      L[j] += a[i] * g; R[j] += b[i] * g;
-    }
+    addAt(L, R, fx.buf, Math.round((e.t - fx.anchor) * sr), fx.level * fxVol * duckAt(e.t));
+  }
+  // the user's own effects: anchor 0, level 1 after the same -6 dBFS peak rule as the built-in ones
+  for (const u of o.user ?? []) {
+    let pk = 0;
+    for (let c = 0; c < u.buf.numberOfChannels; c++) { const d = u.buf.getChannelData(c); for (let i = 0; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i])); }
+    addAt(L, R, u.buf, Math.round(u.t * sr), (0.5 / (pk || 1)) * fxVol * duckAt(u.t));
   }
 
   const buf = new AudioBuffer({ length: len, numberOfChannels: 2, sampleRate: sr });

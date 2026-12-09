@@ -22,6 +22,8 @@ import { makeAsset, type BrollAsset } from '../lib/broll';
 import { lum as lumOf, type LayerId, type TextProps } from '../lib/text';
 import type { ShotEdit } from '../lib/style';
 import DeviceNote from '../components/DeviceNote';
+import { useAction, useBlocked, userSfxTimes, type LibRowLike } from '../lib/libuse';
+import { shotAt } from '../lib/timeline';
 
 /** A still of one background motif in the current palette. */
 function MotifThumb({ pack, id }: { pack: Pack; id: MotifId }) {
@@ -72,9 +74,13 @@ interface Props {
   newSignal?: number;
   /** Called whenever an export starts or stops, so the shell can confirm before signing out. */
   onBusy?: (exporting: boolean) => void;
+  /** Bump `n` to route a library asset into this project (Library → Use). */
+  useSignal?: { n: number; row: LibRowLike; blob: Blob; shot?: string };
+  /** Result of a Use, for the shell's toast. */
+  onUsed?: (msg: string) => void;
 }
 
-export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast, onStage, newSignal, onBusy }: Props) {
+export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast, onStage, newSignal, onBusy, useSignal, onUsed }: Props) {
   const [stage, setStage] = useState<Stage>('drop');
   const [over, setOver] = useState(false);
   const [aspect, setAspect] = useState<Aspect>('9:16');
@@ -253,17 +259,30 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     if (!b) { b = await decodeMusic(m.blob, sr); musicCache.current.set(k, b); }
     return b;
   };
+  // the user's library effects that land inside this edit, decoded once per sample rate
+  const liveSfx = useMemo(() => {
+    const list = project?.userSfx ?? [];
+    const keep = new Set(userSfxTimes(list, edit?.duration ?? 0));
+    return list.filter((u) => keep.has(u.t));
+  }, [project?.userSfx, edit?.duration]);
+  const sfxBuf = async (u: { id: string; blob: Blob }, sr: number) => {
+    const k = `sfx:${u.id}:${u.blob.size}@${sr}`;
+    let b = musicCache.current.get(k);
+    if (!b) { b = await decodeMusic(u.blob, sr); musicCache.current.set(k, b); }
+    return b;
+  };
+  const userBufs = (sr: number) => Promise.all(liveSfx.map(async (u) => ({ t: u.t, buf: await sfxBuf(u, sr) })));
   // Warm the auto track while the user looks around, so the first play is instant.
   useEffect(() => { if (project && sound.music !== 'off') renderLoop(autoTrack(pack.group), 48000).catch(() => {}); }, [pack.group]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!project || !edit) return;
-    if (!soundOn(sound)) { setBed(null); setSoundNote(''); return; }
+    if (!soundOn(sound, liveSfx.length)) { setBed(null); setSoundNote(''); return; }
     let dead = false;
     const id = window.setTimeout(async () => {
       try {
         setSoundNote('Mixing music and effects…');
         const upload = await uploadBuf(48000);
-        const res = await buildBed(edit, sound, { sr: 48000, group: pack.group, upload });
+        const res = await buildBed(edit, sound, { sr: 48000, group: pack.group, upload, user: await userBufs(48000) });
         let gain = 1;
         try { const src = await getAudio(); if (src) gain = 1 / voiceGain(src, edit); } catch { /* no voice track */ }
         if (!dead) { setBed(res ? { buf: res.buf, gain } : null); setSoundNote(''); }
@@ -272,13 +291,14 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       }
     }, 350);
     return () => { dead = true; clearTimeout(id); };
-  }, [edit, sound, pack.group, project?.music]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [edit, sound, pack.group, project?.music, liveSfx]); // eslint-disable-line react-hooks/exhaustive-deps
   const setSound = (p: Partial<SoundSettings>) => upd((pr) => ({ sound: { ...soundOf(pr.sound), ...p } }));
-  const pickMusic = async (f: File) => {
+  const pickMusic = async (f: File, say = toast) => {
     try {
       await decodeMusic(f, 48000);
       upd((pr) => ({ music: { name: f.name, blob: f }, sound: { ...soundOf(pr.sound), music: 'upload' } }));
-    } catch { toast('That audio file could not be opened. Try MP3, M4A or WAV.'); }
+      return true;
+    } catch { say('That audio file could not be opened. Try MP3, M4A or WAV.'); return false; }
   };
 
   const saveTimer = useRef<number>(0);
@@ -304,14 +324,16 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     if (patch && Object.values(patch).some((v) => v != null)) next[key] = patch; else delete next[key];
     return { shotEdits: next };
   });
-  const addBroll = async (files: File[]) => {
+  /** Reads the files into B-roll assets and returns the new asset ids. */
+  const addBroll = async (files: File[], say = toast): Promise<string[]> => {
     const added: BrollAsset[] = [];
     for (const [i, f] of files.entries()) {
       setBusy(`Reading ${i + 1} of ${files.length}: ${f.name}`);
-      try { added.push(await makeAsset(f)); } catch (e: any) { toast(e?.message ?? `Could not open ${f.name}`); }
+      try { added.push(await makeAsset(f)); } catch (e: any) { say(e?.message ?? `Could not open ${f.name}`); }
     }
     setBusy('');
     if (added.length) upd((p) => ({ brolls: [...(p.brolls ?? []), ...added] }));
+    return added.map((a) => a.id);
   };
   const removeBroll = (id: string) => upd((p) => {
     const next = { ...(p.shotEdits ?? {}) };
@@ -370,7 +392,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
       await loadFonts();
       const audio = await getAudio().catch(() => null);
       const sr = audio?.sampleRate ?? 48000;
-      const bedRes = soundOn(sound) ? await buildBed(edit, sound, { sr, group: pack.group, upload: await uploadBuf(sr) }) : null;
+      const bedRes = soundOn(sound, liveSfx.length) ? await buildBed(edit, sound, { sr, group: pack.group, upload: await uploadBuf(sr), user: await userBufs(sr) }) : null;
       const { blob, codec } = await exportMp4({ file: project.file, edit, pack, W: dims.w, H: dims.h, face: project.face, captions: project.captions, audio, bed: bedRes?.buf ?? null, look, brolls: project.brolls, signal: ac.signal, onProgress: (p) => setExp((e) => ({ ...e, p })) });
       setExp({ p: 1, running: false, blob, codec, secs: (performance.now() - t0) / 1000 });
       download(blob, `${fileSafe(project.name)}_${project.aspect.replace(':', 'x')}.mp4`);
@@ -384,9 +406,9 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     if (!project || !edit) return;
     // Music + effects ride along as one WAV on audio track 2.
     let bedFile: { name: string } | undefined;
-    if (soundOn(sound)) {
+    if (soundOn(sound, liveSfx.length)) {
       try {
-        const res = await buildBed(edit, sound, { sr: 48000, group: pack.group, upload: await uploadBuf(48000) });
+        const res = await buildBed(edit, sound, { sr: 48000, group: pack.group, upload: await uploadBuf(48000), user: await userBufs(48000) });
         if (res) {
           bedFile = { name: `${fileSafe(project.name)}_music_sfx.wav` };
           download(toWav(res.buf), bedFile.name, 'audio/wav');
@@ -397,12 +419,13 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     download(buildSrt(edit), `${fileSafe(project.name)}.srt`, 'text/plain');
   };
 
-  const pickCanvasPhoto = async (f: File) => {
+  const pickCanvasPhoto = async (f: File, say = toast) => {
     try {
       const img = await createImageBitmap(f);
       setCanvasPhoto({ img, w: img.width, h: img.height, avg: photoAvg(img) });
       upd({ canvasPhoto: f, canvas: { base: 'photo', dim: project?.canvas?.base === 'photo' ? project.canvas.dim : 0.45 } });
-    } catch { toast('That image could not be opened. Try a JPG or PNG.'); }
+      return true;
+    } catch { say('That image could not be opened. Try a JPG or PNG.'); return false; }
   };
   const pickBase = (b: BaseBg['base']) => {
     if (!project) return;
@@ -413,12 +436,14 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
     else { upd({ canvas: { base: 'photo', dim: cur?.base === 'photo' ? cur.dim : 0.45 } }); if (!canvasPhoto) canvasPhotoRef.current?.click(); }
   };
 
-  const pickPhoto = async (f: File) => {
+  /** Photo behind the keyed green screen. */
+  const pickPhoto = async (f: File, say = toast) => {
     try {
       const img = await createImageBitmap(f);
       setPhoto({ img, w: img.width, h: img.height });
       upd({ photo: f, bg: { type: 'photo', dim: 0.15 } });
-    } catch { toast('That image could not be opened. Try a JPG or PNG.'); }
+      return true;
+    } catch { say('That image could not be opened. Try a JPG or PNG.'); return false; }
   };
 
   const relink = (f: File) => {
@@ -441,6 +466,43 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
   useEffect(() => { onStage?.(stage); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { onBusy?.(exp.running); }, [exp.running]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (newSignal) reset(); }, [newSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Library → Use: route the asset into the input this project already has.
+  useEffect(() => {
+    if (!useSignal) return;
+    const say = onUsed ?? toast;
+    const blocked = useBlocked(stage);
+    if (blocked || !project || !edit) { say(blocked ?? 'Open a video first'); return; }
+    const { row, blob, shot } = useSignal;
+    const file = new File([blob], row.name, { type: blob.type });
+    const t = now;
+    (async () => {
+      switch (useAction(row.tab, project.screen.on)) {
+        case 'broll': {
+          const [id] = await addBroll([file], say);
+          if (!id) return;
+          let i = shot ? edit.shots.findIndex((s) => s.key === shot) : -1;
+          if (i < 0) i = shotAt(edit.shots, t);
+          if (i < 0) { say('B-roll added'); return; }
+          const key = edit.shots[i].key;
+          upd((p) => ({ shotEdits: { ...(p.shotEdits ?? {}), [key]: { ...(p.shotEdits?.[key] ?? {}), layout: 'broll', broll: { id, mode: 'full' } } } }));
+          say(`B-roll added to shot ${i + 1}`);
+          return;
+        }
+        case 'music': if (await pickMusic(file, say)) say('Music set'); return;
+        case 'sfx': {
+          try { await sfxBuf({ id: row.id, blob }, 48000); } catch { say('That file could not be opened.'); return; }
+          upd((p) => ({ userSfx: [...(p.userSfx ?? []), { id: row.id, name: row.name, blob, t }] }));
+          say(`Sound effect added at ${fmt(t)}`);
+          return;
+        }
+        case 'bg': if (await pickPhoto(file, say)) { setBgTab('photo'); say('Background photo set'); } return;
+        case 'canvas': if (await pickCanvasPhoto(file, say)) say('Background photo set'); return;
+        case 'download': download(blob, row.name); say('Downloaded'); return;
+        case 'open': say('Templates open in Drive.'); return;
+      }
+    })();
+  }, [useSignal?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- views ----------
   if (stage === 'drop') {
@@ -801,6 +863,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
             <SoundPanel s={sound} set={setSound} group={pack.group} groupName={groupById(pack.group).name} events={sfxCount}
               upload={project.music?.blob ? { name: project.music.name } : null} onUpload={pickMusic}
               onClearUpload={() => upd((pr) => ({ music: undefined, sound: { ...soundOf(pr.sound), music: soundOf(pr.sound).music === 'upload' ? 'auto' : soundOf(pr.sound).music } }))}
+              userSfx={project.userSfx ?? []} onRemoveUserSfx={(i) => upd((p) => ({ userSfx: (p.userSfx ?? []).filter((_, k) => k !== i) }))}
               status={soundNote} />
           )}
           {tab === 'captions' && (
