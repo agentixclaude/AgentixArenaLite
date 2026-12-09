@@ -33,6 +33,7 @@ export default function App() {
   const [newSignal, setNewSignal] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [useSignal, setUseSignal] = useState<{ n: number; row: LibRowLike; blob: Blob; shot?: string } | null>(null);
+  const [pick, setPick] = useState<{ shot: string } | null>(null);
   const shellMounted = useRef(false);
   const [msg, setMsg] = useState('');
   const [act, setAct] = useState<ToastAction | null>(null);
@@ -41,7 +42,7 @@ export default function App() {
   const [count, setCount] = useState(0);
   const supported = typeof window !== 'undefined' && 'VideoEncoder' in window && 'VideoDecoder' in window;
 
-  const go = (tab: Tab, sub?: MoreSub) => { const h = routeHash(tab, sub); setRoute(parseRoute(h)); history.replaceState(null, '', h); };
+  const go = (tab: Tab, sub?: MoreSub) => { if (tab !== 'library') setPick(null); const h = routeHash(tab, sub); setRoute(parseRoute(h)); history.replaceState(null, '', h); };
   const logout = async () => {
     if (signOutNeedsConfirm(stage, exporting) && !window.confirm('A video is still processing. Sign out anyway?')) return;
     await signOut(); setUser(null);
@@ -118,7 +119,7 @@ export default function App() {
           <>
             <div style={{ display: showCreate ? 'block' : 'none' }}>
               <Create defaultPack={defaultPack} defaultCap={defaultCap} openId={openId} onOpened={() => setOpenId(null)} onSaved={refresh} toast={toast} onStage={onStage} newSignal={newSignal} onBusy={setExporting}
-                useSignal={useSignal ?? undefined} onUsed={(m) => toast(m, { label: 'Open editor', run: () => go('editor') })} />
+                useSignal={useSignal ?? undefined} onPickShot={(shot) => { setPick({ shot }); go('library'); }} onUsed={(m) => toast(m, { label: 'Open editor', run: () => go('editor') })} />
             </div>
             {tab === 'projects' && <Projects onOpen={(id) => { setOpenId(id); go('editor'); }} onChange={refresh} />}
             {tab === 'editor' && stage === 'drop' && (
@@ -127,7 +128,8 @@ export default function App() {
                 <button className="btn btn-o" onClick={() => go('projects')}>Go to Projects</button>
               </div>
             )}
-            {tab === 'library' && <Library current={defaultPack} currentCap={defaultCap} onPick={(id) => { setDefaultPack(id); toast('Default preset saved.'); }} onPickCap={(id) => { setDefaultCap(id); toast('Default caption template saved.'); }} onUse={(id) => { setDefaultPack(id); go('projects'); }} />}
+            {tab === 'library' && <Library current={defaultPack} currentCap={defaultCap} onPick={(id) => { setDefaultPack(id); toast('Default preset saved.'); }} onPickCap={(id) => { setDefaultCap(id); toast('Default caption template saved.'); }} onUse={(id) => { setDefaultPack(id); go('projects'); }}
+              stage={stage} pick={pick} onUseAsset={(row, blob, shot) => { setUseSignal((s) => ({ n: (s?.n ?? 0) + 1, row, blob, shot })); if (pick) go('editor'); }} />}
             {tab === 'more' && user && <More sub={route.sub} user={user} toast={toast} go={go} />}
           </>
         )}

@@ -1,0 +1,130 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { filterRows, facets, type LibRow, type LibTab } from '../../lib/libindex';
+import { visibleRange } from '../../lib/vgrid';
+import { DRIVE_COPY, type DriveState } from '../../lib/drivecore';
+import { thumb, fetchAsset, connectDrive } from '../../lib/drive';
+import type { LibRowLike } from '../../lib/libuse';
+import AssetDetail from './AssetDetail';
+
+const AUDIO = (t: LibTab) => t === 'music' || t === 'sfx';
+const WIDE = (t: LibTab) => t === 'broll' || t === 'lower' || t === 'templates';
+const ROW_H = 200, GAP = 12, MIN_W = 200;
+
+function Cell({ row, on, onOpen }: { row: LibRow; on: boolean; onOpen: () => void }) {
+  const [src, setSrc] = useState('');
+  const [prev, setPrev] = useState('');
+  const hover = useRef<{ t?: number; ac?: AbortController; a?: HTMLAudioElement; stop?: number; url?: string }>({});
+  useEffect(() => {
+    let url = '', dead = false;
+    thumb(row.thumb_id || row.id).then((u) => { if (dead) URL.revokeObjectURL(u); else { url = u; setSrc(u); } }).catch(() => {});
+    return () => { dead = true; if (url) URL.revokeObjectURL(url); };
+  }, [row.id, row.thumb_id]);
+
+  const end = () => {
+    const h = hover.current;
+    clearTimeout(h.t); clearTimeout(h.stop); h.ac?.abort(); h.a?.pause();
+    if (h.url) URL.revokeObjectURL(h.url);
+    hover.current = {}; setPrev('');
+  };
+  useEffect(() => end, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const start = () => {
+    const h = hover.current;
+    h.t = window.setTimeout(async () => {
+      const audio = AUDIO(row.tab);
+      if (!audio && !row.preview_id) return;
+      const ac = h.ac = new AbortController();
+      try {
+        const blob = await fetchAsset(audio ? row.id : row.preview_id, { signal: ac.signal, range: audio ? 512_000 : undefined });
+        if (ac.signal.aborted) return;
+        const url = h.url = URL.createObjectURL(blob);
+        if (audio) { const a = h.a = new Audio(url); a.play().catch(() => {}); h.stop = window.setTimeout(end, 3000); }
+        else setPrev(url);
+      } catch { /* hover previews are best-effort */ }
+    }, 250);
+  };
+
+  return (
+    <button className={'lcell' + (on ? ' on' : '')} onMouseEnter={start} onMouseLeave={end} onClick={onOpen} title={row.name}>
+      <div className="lthumb">
+        {prev ? <video src={prev} muted loop autoPlay playsInline /> : src ? <img src={src} alt="" /> : null}
+      </div>
+      <span className="lcell-n">{row.name}</span>
+    </button>
+  );
+}
+
+interface Props { tab: LibTab; state: DriveState; rows: LibRow[]; loading: boolean; stage: string; pick?: { shot: string } | null; onUseAsset: (row: LibRowLike, blob: Blob, shot?: string) => void }
+
+export default function DriveTab({ tab, state, rows, loading, stage, pick, onUseAsset }: Props) {
+  const [text, setText] = useState('');
+  const [mood, setMood] = useState('');
+  const [subject, setSubject] = useState('');
+  const [orientation, setOrientation] = useState('');
+  const [len, setLen] = useState<[string, string]>(['', '']);
+  const [bpm, setBpm] = useState<[string, string]>(['', '']);
+  const [sel, setSel] = useState<LibRow | null>(null);
+  const [msg, setMsg] = useState('');
+  const box = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ top: 0, w: 900, h: 600 });
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const m = () => setView((v) => ({ ...v, w: el.clientWidth, h: el.clientHeight }));
+    m();
+    const ro = new ResizeObserver(m); ro.observe(el);
+    return () => ro.disconnect();
+  }, [state]);
+
+  const n = (s: string) => (s.trim() === '' ? undefined : Number(s));
+  const f = useMemo(() => facets(rows, tab), [rows, tab]);
+  const list = useMemo(() => filterRows(rows, { tab, text, mood, subject, orientation, minS: n(len[0]), maxS: n(len[1]), minBpm: n(bpm[0]), maxBpm: n(bpm[1]) }), [rows, tab, text, mood, subject, orientation, len, bpm]);
+
+  if (state !== 'ok') {
+    return (
+      <div className="note" style={{ padding: '12px 2px' }}>
+        {loading && state === 'disconnected' ? 'Loading…' : DRIVE_COPY[state]}
+        {!loading && (state === 'disconnected' || state === 'expired') && (
+          <div style={{ marginTop: 10 }}>
+            <button className="btn btn-o btn-sm" onClick={async () => setMsg((await connectDrive()) ?? '')}>{state === 'expired' ? 'Reconnect' : 'Connect Drive'}</button>
+            {msg && <div style={{ marginTop: 6 }}>{msg}</div>}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const cols = Math.max(1, Math.floor((view.w + GAP) / (MIN_W + GAP)));
+  const r = visibleRange(view.top, view.h, ROW_H, cols, list.length);
+  const chips = (label: string, vals: string[], cur: string, set: (v: string) => void) => vals.length > 0 && (
+    <div className="cats" aria-label={label}>
+      {vals.map((v) => <button key={v} className={cur === v ? 'on' : ''} onClick={() => set(cur === v ? '' : v)}>{v}</button>)}
+    </div>
+  );
+  const range = (label: string, v: [string, string], set: (x: [string, string]) => void) => (
+    <label className="note">{label} <input className="input" style={{ width: 64, height: 32 }} inputMode="numeric" value={v[0]} onChange={(e) => set([e.target.value, v[1]])} placeholder="min" /> – <input className="input" style={{ width: 64, height: 32 }} inputMode="numeric" value={v[1]} onChange={(e) => set([v[0], e.target.value])} placeholder="max" /></label>
+  );
+
+  return (
+    <div>
+      <input className="input" style={{ width: '100%', maxWidth: 360, marginBottom: 10 }} placeholder="Search" value={text} onChange={(e) => setText(e.target.value)} />
+      {chips('Mood', f.mood, mood, setMood)}
+      {chips('Subject', f.subject, subject, setSubject)}
+      {chips('Orientation', f.orientation, orientation, setOrientation)}
+      <div className="row" style={{ gap: 16, margin: '8px 0', flexWrap: 'wrap' }}>
+        {range('Length (s)', len, setLen)}
+        {tab === 'music' && range('BPM', bpm, setBpm)}
+      </div>
+      {sel && <AssetDetail row={sel} stage={stage} pick={pick} onUseAsset={onUseAsset} onClose={() => setSel(null)} />}
+      <div className="lscroll" ref={box} onScroll={(e) => setView((v) => ({ ...v, top: e.currentTarget.scrollTop }))}>
+        {list.length === 0 ? <div className="note">{loading ? 'Loading…' : 'Nothing matches.'}</div> : (
+          <div style={{ paddingTop: r.padTop, paddingBottom: r.padBottom }}>
+            <div className={'lvgrid' + (WIDE(tab) ? ' wide' : '')} style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, gridAutoRows: ROW_H - GAP }}>
+              {list.slice(r.from, r.to).map((x) => <Cell key={x.id} row={x} on={sel?.id === x.id} onOpen={() => setSel(x)} />)}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

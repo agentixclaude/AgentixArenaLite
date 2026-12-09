@@ -4,6 +4,10 @@ import { renderDemo } from '../lib/render';
 import { GROUPS, MOTIFS, type GroupId } from '../lib/looks';
 import Icon from '../components/Icon';
 import DeviceNote from '../components/DeviceNote';
+import DriveTab from './library/DriveTab';
+import { LIB_TABS, type LibRow, type LibTab } from '../lib/libindex';
+import { loadIndex, type DriveState } from '../lib/drive';
+import type { LibRowLike } from '../lib/libuse';
 
 type Demo = { el: HTMLCanvasElement; packId: string; cap?: CaptionStyleId; capOnly?: boolean };
 
@@ -41,11 +45,13 @@ function useDemoLoop() {
   };
 }
 
-interface Props { current: string; currentCap: string; onPick: (id: string) => void; onPickCap: (id: string) => void; onUse: (id: string) => void }
+interface Props { current: string; currentCap: string; onPick: (id: string) => void; onPickCap: (id: string) => void; onUse: (id: string) => void; stage: string; pick?: { shot: string } | null; onUseAsset: (row: LibRowLike, blob: Blob, shot?: string) => void }
 
-export default function Library({ current, currentCap, onPick, onPickCap, onUse }: Props) {
+export default function Library({ current, currentCap, onPick, onPickCap, onUse, stage, pick, onUseAsset }: Props) {
   const reg = useDemoLoop();
-  const [tab, setTab] = useState<'presets' | 'captions'>('presets');
+  const [tab, setTab] = useState<'presets' | 'captions' | 'stock' | LibTab>(pick ? 'broll' : 'presets');
+  const [idx, setIdx] = useState<{ state: DriveState; rows: LibRow[]; loading: boolean }>({ state: 'disconnected', rows: [], loading: true });
+  useEffect(() => { let dead = false; loadIndex().then((r) => { if (!dead) setIdx({ ...r, loading: false }); }).catch(() => { if (!dead) setIdx({ state: 'error', rows: [], loading: false }); }); return () => { dead = true; }; }, []);
   const [cat, setCat] = useState<'all' | GroupId>('all');
   const demoPack = current === 'auto' ? 'launch' : current;
 
@@ -60,8 +66,14 @@ export default function Library({ current, currentCap, onPick, onPickCap, onUse 
         <button className={tab === 'presets' ? 'on' : ''} onClick={() => setTab('presets')}>Presets · {PACKS.length}</button>
         <button className={tab === 'captions' ? 'on' : ''} onClick={() => setTab('captions')}>Captions · {CAPTION_STYLES.length}</button>
       </div>
+      <div className="cats" role="tablist" aria-label="Team library" style={{ marginBottom: 18 }}>
+        {LIB_TABS.map((t) => <button key={t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)}>{t.name}</button>)}
+        <button className={tab === 'stock' ? 'on' : ''} onClick={() => setTab('stock')}>Stock</button>
+      </div>
 
-      {tab === 'presets' ? (
+      {tab === 'stock' ? <p className="note">Stock search comes next.</p>
+      : tab !== 'presets' && tab !== 'captions' ? <DriveTab key={tab} tab={tab} {...idx} stage={stage} pick={pick} onUseAsset={onUseAsset} />
+      : tab === 'presets' ? (
         <>
           <div className={'lauto' + (current === 'auto' ? ' on' : '')}>
             <div className="auto-ic"><Icon name="wand" size={30} /></div>

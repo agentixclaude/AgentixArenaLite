@@ -78,9 +78,11 @@ interface Props {
   useSignal?: { n: number; row: LibRowLike; blob: Blob; shot?: string };
   /** Result of a Use, for the shell's toast. */
   onUsed?: (msg: string) => void;
+  /** ShotsPanel's "Pick from Library" for one shot. */
+  onPickShot?: (shotKey: string) => void;
 }
 
-export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast, onStage, newSignal, onBusy, useSignal, onUsed }: Props) {
+export default function Create({ defaultPack, defaultCap, openId, onOpened, onSaved, toast, onStage, newSignal, onBusy, useSignal, onUsed, onPickShot }: Props) {
   const [stage, setStage] = useState<Stage>('drop');
   const [over, setOver] = useState(false);
   const [aspect, setAspect] = useState<Aspect>('9:16');
@@ -850,7 +852,7 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
           {tab === 'shots' && (
             <div className="card">
               <div className="card-h"><div className="card-t">Shots</div><div className="card-n">{edit.shots.length} shots</div></div>
-              <ShotsPanel edit={edit} edits={project.shotEdits ?? {}} brolls={project.brolls ?? []} now={now} onEdit={shotEdit} onSeek={(t) => seekRef.current?.(t)} segNote={project.cutout !== false && !project.screen.on && seg === 'loading' ? 'Loading subject cut-out…' : ''} cutout={project.cutout !== false} focus={focusShot} />
+              <ShotsPanel edit={edit} edits={project.shotEdits ?? {}} brolls={project.brolls ?? []} now={now} onEdit={shotEdit} onSeek={(t) => seekRef.current?.(t)} segNote={project.cutout !== false && !project.screen.on && seg === 'loading' ? 'Loading subject cut-out…' : ''} cutout={project.cutout !== false} focus={focusShot} onPick={onPickShot} />
             </div>
           )}
 

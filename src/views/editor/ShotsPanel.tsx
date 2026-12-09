@@ -10,6 +10,8 @@ interface Props {
   onEdit: (key: string, patch: ShotEdit | null) => void; onSeek: (t: number) => void; segNote: string; cutout: boolean;
   /** Shot opened from the timeline: outlined and scrolled into view. */
   focus?: { key: string; n: number };
+  /** Open the Library on B-roll to fill this shot. */
+  onPick?: (shotKey: string) => void;
 }
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
@@ -27,7 +29,7 @@ function textOf(s: Edit['shots'][number]) {
   return '';
 }
 
-export default function ShotsPanel({ edit, edits, brolls, now, onEdit, onSeek, segNote, cutout, focus }: Props) {
+export default function ShotsPanel({ edit, edits, brolls, now, onEdit, onSeek, segNote, cutout, focus, onPick }: Props) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focus) box.current?.querySelector(`[data-key="${CSS.escape(focus.key)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -78,6 +80,7 @@ export default function ShotsPanel({ edit, edits, brolls, now, onEdit, onSeek, s
                   </div>
                 </div>
               )}
+              {onPick && <button className="btn btn-g btn-sm" onClick={() => onPick(s.key)}>Pick from Library</button>}
               {s.hint?.pick && s.layout !== 'broll' && <span className="shot-tag"><Icon name="film" size={12} /> B-roll spot · {s.hint.query}</span>}
             </div>
           </div>
