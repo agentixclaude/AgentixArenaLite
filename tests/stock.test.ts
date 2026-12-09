@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normPexels, normPixabay, interleave, stockUrlAllowed, parseStockQuery, byOrientation, type StockItem } from '../src/lib/stock.ts';
+import { normPexels, normPixabay, interleave, stockUrlAllowed, parseStockQuery, byOrientation, cacheHeader, type StockItem } from '../src/lib/stock.ts';
 
 const pexels = { videos: [
   { id: 101, width: 1080, height: 1920, duration: 12, image: 'https://images.example/a.jpg', url: 'https://www.pexels.com/video/a-101/', user: { name: 'Author A' },
@@ -17,7 +17,7 @@ const pexels = { videos: [
 ] };
 const pixabay = { hits: [
   { id: 7, pageURL: 'https://pixabay.com/videos/x-7/', duration: 9, user: 'Author C', picture_id: 'pic7',
-    videos: { medium: { url: 'https://cdn.pixabay.com/m.mp4', width: 1280, height: 720 }, small: { url: 'https://cdn.pixabay.com/s.mp4', width: 640, height: 360 } } },
+    videos: { medium: { url: 'https://cdn.pixabay.com/m.mp4', width: 1280, height: 720, thumbnail: 'https://cdn.pixabay.com/m.jpg' }, small: { url: 'https://cdn.pixabay.com/s.mp4', width: 640, height: 360 } } },
   { id: 8, pageURL: 'https://pixabay.com/videos/y-8/', duration: 4, user: 'Author D', picture_id: 'pic8',
     videos: { small: { url: 'https://cdn.pixabay.com/s8.mp4', width: 640, height: 360 } } },
 ] };
@@ -62,4 +62,23 @@ test('byOrientation filters by shape', () => {
   assert.deepEqual(byOrientation(all, 'portrait').map((x) => x.id), ['101']);
   assert.equal(byOrientation(all, 'landscape').length, 3);
   assert.equal(byOrientation(all, '').length, 4);
+});
+
+test('normPixabay prefers the size thumbnail, falls back to picture_id', () => {
+  const [a, b] = normPixabay(pixabay);
+  assert.equal(a.thumb, 'https://cdn.pixabay.com/m.jpg');
+  assert.equal(b.thumb, 'https://i.vimeocdn.com/video/pic8_640x360.jpg');
+});
+test('normPexels uses the shorter side for the 720 cut', () => {
+  const [v] = normPexels({ videos: [{ id: 1, width: 1080, height: 1920, duration: 3, image: '', url: '', user: {}, video_files: [
+    { link: 'https://videos.pexels.com/p540.mp4', width: 540, height: 960 },
+    { link: 'https://videos.pexels.com/p720.mp4', width: 720, height: 1280 } ] }] });
+  assert.equal(v.file, 'https://videos.pexels.com/p720.mp4');
+});
+test('cacheHeader caches only when every keyed provider answered', () => {
+  assert.equal(cacheHeader([true, true]), 's-maxage=3600');
+  assert.equal(cacheHeader([true]), 's-maxage=3600');
+  assert.equal(cacheHeader([true, false]), 'no-store');
+  assert.equal(cacheHeader([false]), 'no-store');
+  assert.equal(cacheHeader([]), 'no-store');
 });

@@ -24,13 +24,14 @@ async function download(url: string, signal: AbortSignal, onP: (p: number) => vo
 function Cell({ it, on, onOpen }: { it: StockItem; on: boolean; onOpen: () => void }) {
   const [prev, setPrev] = useState('');
   const t = useRef<number>(0);
+  const vid = useRef<HTMLVideoElement>(null);
   const start = () => { t.current = window.setTimeout(() => { if (stockUrlAllowed(it.file)) setPrev(it.file); }, 250); };
-  const end = () => { clearTimeout(t.current); setPrev(''); }; // unsetting src stops the download
+  const end = () => { clearTimeout(t.current); const v = vid.current; if (v) { v.pause(); v.removeAttribute('src'); v.load(); } setPrev(''); }; // a detached <video> would keep downloading
   useEffect(() => () => clearTimeout(t.current), []);
   return (
     <button className={'lcell' + (on ? ' on' : '')} onMouseEnter={start} onMouseLeave={end} onClick={onOpen} title={it.author}>
       <div className="lthumb">
-        {prev ? <video src={prev} muted loop autoPlay playsInline /> : it.thumb ? <img src={it.thumb} alt="" loading="lazy" /> : null}
+        {prev ? <video ref={vid} src={prev} muted loop autoPlay playsInline /> : it.thumb ? <img src={it.thumb} alt="" loading="lazy" /> : null}
       </div>
       <span className="lcell-n"><span className="tag-on">{SRC[it.src]}</span> {it.author}</span>
     </button>
