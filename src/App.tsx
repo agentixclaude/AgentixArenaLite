@@ -65,7 +65,9 @@ export default function App() {
     const h = () => {
       const c = canonicalHash(location.hash); // old #create / #pro / junk links
       if (location.hash !== c) history.replaceState(null, '', c);
-      setRoute(parseRoute(c));
+      const r = parseRoute(c);
+      if (r.tab !== 'library') setPick(null);
+      setRoute(r);
     };
     h();
     addEventListener('hashchange', h);

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { filterRows, facets, type LibRow, type LibTab } from '../../lib/libindex';
 import { visibleRange } from '../../lib/vgrid';
 import { DRIVE_COPY, type DriveState } from '../../lib/drivecore';
-import { thumb, fetchAsset, connectDrive } from '../../lib/drive';
+import { thumb, fetchAsset, connectDrive, DriveError } from '../../lib/drive';
 import type { LibRowLike } from '../../lib/libuse';
 import AssetDetail from './AssetDetail';
 
@@ -10,13 +10,15 @@ const AUDIO = (t: LibTab) => t === 'music' || t === 'sfx';
 const WIDE = (t: LibTab) => t === 'broll' || t === 'lower' || t === 'templates';
 const ROW_H = 200, GAP = 12, MIN_W = 200;
 
-function Cell({ row, on, onOpen }: { row: LibRow; on: boolean; onOpen: () => void }) {
+const lost = (e: unknown, f: (s: DriveState) => void) => { if (e instanceof DriveError && (e.state === 'expired' || e.state === 'disconnected')) f(e.state); };
+
+function Cell({ row, on, onOpen, onLost }: { row: LibRow; on: boolean; onOpen: () => void; onLost: (s: DriveState) => void }) {
   const [src, setSrc] = useState('');
   const [prev, setPrev] = useState('');
   const hover = useRef<{ t?: number; ac?: AbortController; a?: HTMLAudioElement; stop?: number; url?: string }>({});
   useEffect(() => {
     let url = '', dead = false;
-    thumb(row.thumb_id || row.id).then((u) => { if (dead) URL.revokeObjectURL(u); else { url = u; setSrc(u); } }).catch(() => {});
+    thumb(row.thumb_id || row.id).then((u) => { if (dead) URL.revokeObjectURL(u); else { url = u; setSrc(u); } }).catch((e) => lost(e, onLost));
     return () => { dead = true; if (url) URL.revokeObjectURL(url); };
   }, [row.id, row.thumb_id]);
 
@@ -39,7 +41,7 @@ function Cell({ row, on, onOpen }: { row: LibRow; on: boolean; onOpen: () => voi
         const url = h.url = URL.createObjectURL(blob);
         if (audio) { const a = h.a = new Audio(url); a.play().catch(() => {}); h.stop = window.setTimeout(end, 3000); }
         else setPrev(url);
-      } catch { /* hover previews are best-effort */ }
+      } catch (e) { lost(e, onLost); /* other hover errors are best-effort */ }
     }, 250);
   };
 
@@ -53,9 +55,9 @@ function Cell({ row, on, onOpen }: { row: LibRow; on: boolean; onOpen: () => voi
   );
 }
 
-interface Props { tab: LibTab; state: DriveState; rows: LibRow[]; loading: boolean; stage: string; pick?: { shot: string } | null; onUseAsset: (row: LibRowLike, blob: Blob, shot?: string) => void }
+interface Props { tab: LibTab; state: DriveState; rows: LibRow[]; loading: boolean; stage: string; pick?: { shot: string } | null; onUseAsset: (row: LibRowLike, blob: Blob, shot?: string) => void; onLost: (s: DriveState) => void }
 
-export default function DriveTab({ tab, state, rows, loading, stage, pick, onUseAsset }: Props) {
+export default function DriveTab({ tab, state, rows, loading, stage, pick, onUseAsset, onLost }: Props) {
   const [text, setText] = useState('');
   const [mood, setMood] = useState('');
   const [subject, setSubject] = useState('');
@@ -84,7 +86,7 @@ export default function DriveTab({ tab, state, rows, loading, stage, pick, onUse
     return (
       <div className="note" style={{ padding: '12px 2px' }}>
         {loading && state === 'disconnected' ? 'Loading…' : DRIVE_COPY[state]}
-        {!loading && (state === 'disconnected' || state === 'expired') && (
+        {(!loading || state === 'expired') && (state === 'disconnected' || state === 'expired') && (
           <div style={{ marginTop: 10 }}>
             <button className="btn btn-o btn-sm" onClick={async () => setMsg((await connectDrive()) ?? '')}>{state === 'expired' ? 'Reconnect' : 'Connect Drive'}</button>
             {msg && <div style={{ marginTop: 6 }}>{msg}</div>}
@@ -120,7 +122,7 @@ export default function DriveTab({ tab, state, rows, loading, stage, pick, onUse
         {list.length === 0 ? <div className="note">{loading ? 'Loading…' : 'Nothing matches.'}</div> : (
           <div style={{ paddingTop: r.padTop, paddingBottom: r.padBottom }}>
             <div className={'lvgrid' + (WIDE(tab) ? ' wide' : '')} style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, gridAutoRows: ROW_H - GAP }}>
-              {list.slice(r.from, r.to).map((x) => <Cell key={x.id} row={x} on={sel?.id === x.id} onOpen={() => setSel(x)} />)}
+              {list.slice(r.from, r.to).map((x) => <Cell key={x.id} row={x} on={sel?.id === x.id} onOpen={() => setSel(x)} onLost={onLost} />)}
             </div>
           </div>
         )}

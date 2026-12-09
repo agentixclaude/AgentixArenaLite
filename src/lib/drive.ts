@@ -90,6 +90,12 @@ async function call(url: string, token: string, init: RequestInit = {}): Promise
 
 const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
 
+/** Cached rows with no network, only for someone who has connected Drive this session. */
+export async function cachedIndex(): Promise<LibRow[] | null> {
+  if (!(await driveToken())) return null;
+  try { return (await get<{ rows: LibRow[] }>('lib.index'))?.rows ?? null; } catch { return null; }
+}
+
 export async function loadIndex(): Promise<{ state: DriveState; rows: LibRow[] }> {
   if (!authConfigured) return { state: 'disconnected', rows: [] };
   const token = await driveToken();

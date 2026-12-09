@@ -6,7 +6,7 @@ import Icon from '../components/Icon';
 import DeviceNote from '../components/DeviceNote';
 import DriveTab from './library/DriveTab';
 import { LIB_TABS, type LibRow, type LibTab } from '../lib/libindex';
-import { loadIndex, type DriveState } from '../lib/drive';
+import { loadIndex, cachedIndex, type DriveState } from '../lib/drive';
 import type { LibRowLike } from '../lib/libuse';
 
 type Demo = { el: HTMLCanvasElement; packId: string; cap?: CaptionStyleId; capOnly?: boolean };
@@ -51,7 +51,7 @@ export default function Library({ current, currentCap, onPick, onPickCap, onUse,
   const reg = useDemoLoop();
   const [tab, setTab] = useState<'presets' | 'captions' | 'stock' | LibTab>(pick ? 'broll' : 'presets');
   const [idx, setIdx] = useState<{ state: DriveState; rows: LibRow[]; loading: boolean }>({ state: 'disconnected', rows: [], loading: true });
-  useEffect(() => { let dead = false; loadIndex().then((r) => { if (!dead) setIdx({ ...r, loading: false }); }).catch(() => { if (!dead) setIdx({ state: 'error', rows: [], loading: false }); }); return () => { dead = true; }; }, []);
+  useEffect(() => { let dead = false; cachedIndex().then((c) => { if (c && !dead) setIdx((x) => (x.loading ? { state: 'ok', rows: c, loading: true } : x)); }); loadIndex().then((r) => { if (!dead) setIdx({ ...r, loading: false }); }).catch(() => { if (!dead) setIdx({ state: 'error', rows: [], loading: false }); }); return () => { dead = true; }; }, []);
   const [cat, setCat] = useState<'all' | GroupId>('all');
   const demoPack = current === 'auto' ? 'launch' : current;
 
@@ -72,7 +72,7 @@ export default function Library({ current, currentCap, onPick, onPickCap, onUse,
       </div>
 
       {tab === 'stock' ? <p className="note">Stock search comes next.</p>
-      : tab !== 'presets' && tab !== 'captions' ? <DriveTab key={tab} tab={tab} {...idx} stage={stage} pick={pick} onUseAsset={onUseAsset} />
+      : tab !== 'presets' && tab !== 'captions' ? <DriveTab key={tab} tab={tab} {...idx} stage={stage} pick={pick} onUseAsset={onUseAsset} onLost={(state) => setIdx((x) => ({ ...x, state }))} />
       : tab === 'presets' ? (
         <>
           <div className={'lauto' + (current === 'auto' ? ' on' : '')}>
