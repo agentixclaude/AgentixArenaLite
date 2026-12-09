@@ -28,3 +28,10 @@ test('cacheFresh / shouldCache / tokenValid', () => {
   assert.equal(tokenValid({ token: 't', exp: 1000_000 }, 1000_000 - 90_000), true);
   assert.equal(tokenValid(null, 0), false);
 });
+
+test('403 insufficient scope means not connected, not outsider', () => {
+  assert.equal(stateFromStatus(403, false, 'insufficientPermissions'), 'disconnected');
+  assert.equal(stateFromStatus(403, false, 'ACCESS_TOKEN_SCOPE_INSUFFICIENT'), 'disconnected');
+  assert.equal(stateFromStatus(403, false, 'forbidden'), 'outsider');
+  assert.equal(stateFromStatus(403, false), 'outsider');
+});

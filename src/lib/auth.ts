@@ -98,6 +98,6 @@ export function enterPreview(): ProUser {
 }
 
 export async function signOut() {
-  try { sessionStorage.removeItem(PREVIEW_KEY); } catch { /* ignore */ }
+  try { sessionStorage.removeItem(PREVIEW_KEY); sessionStorage.removeItem('aal.drive'); sessionStorage.removeItem('aal.drive.pending'); } catch { /* ignore */ }
   await sb()?.auth.signOut();
 }

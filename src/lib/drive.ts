@@ -21,23 +21,34 @@ export class DriveError extends Error {
   }
 }
 
+const PENDING_KEY = 'aal.drive.pending';
 function stored(): { token: string; exp: number } | null {
   try { const r = sessionStorage.getItem(TOKEN_KEY); return r ? JSON.parse(r) : null; } catch { return null; }
 }
+function clearToken() { try { sessionStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(PENDING_KEY); } catch { /* private mode */ } }
+/** Only a token that came back from Connect Drive counts: plain sign-in tokens lack the Drive scope. */
 function capture(token: string | null | undefined) {
-  if (!token || stored()?.token === token) return; // keep the original expiry for a token we already hold
-  try { sessionStorage.setItem(TOKEN_KEY, JSON.stringify({ token, exp: Date.now() + 55 * 60_000 })); } catch { /* private mode */ }
+  try {
+    if (!token || sessionStorage.getItem(PENDING_KEY) !== '1') return;
+    sessionStorage.setItem(TOKEN_KEY, JSON.stringify({ token, exp: Date.now() + 55 * 60_000 }));
+    sessionStorage.removeItem(PENDING_KEY);
+  } catch { /* private mode */ }
 }
+/** Why there is no usable token: a stored one has timed out, or there never was one. */
+const noToken = (): DriveError => new DriveError(stored() ? 'expired' : 'disconnected');
 
 let subscribed = false;
 /** Async (not sync as the brief had it): the provider token is read from the session. */
 export async function driveToken(): Promise<string | null> {
   const c = sb();
-  if (c) {
-    if (!subscribed) { subscribed = true; c.auth.onAuthStateChange((_e, s) => capture(s?.provider_token)); }
-    const { data } = await c.auth.getSession();
-    capture(data.session?.provider_token);
+  if (!c) return null;
+  if (!subscribed) {
+    subscribed = true;
+    c.auth.onAuthStateChange((e, s) => { if (e === 'SIGNED_OUT') clearToken(); else capture(s?.provider_token); });
   }
+  const { data } = await c.auth.getSession();
+  if (!data.session) { clearToken(); return null; }
+  capture(data.session.provider_token);
   const t = stored();
   return t && tokenValid(t, Date.now()) ? t.token : null;
 }
@@ -46,6 +57,7 @@ export async function driveToken(): Promise<string | null> {
 export async function connectDrive(): Promise<string | null> {
   const c = sb();
   if (!c) return 'Sign-in is not set up on this deploy yet.';
+  try { sessionStorage.setItem(PENDING_KEY, '1'); } catch { /* private mode */ }
   const { error } = await c.auth.signInWithOAuth({
     provider: 'google',
     options: {
@@ -54,6 +66,7 @@ export async function connectDrive(): Promise<string | null> {
       queryParams: { prompt: 'consent', include_granted_scopes: 'true' },
     },
   });
+  if (error) { try { sessionStorage.removeItem(PENDING_KEY); } catch { /* ignore */ } }
   return error ? error.message : null;
 }
 
@@ -61,7 +74,17 @@ async function call(url: string, token: string, init: RequestInit = {}): Promise
   let res: Response;
   try { res = await fetch(url, { ...init, headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${token}` } }); }
   catch (e) { if ((e as Error)?.name === 'AbortError') throw e; throw new DriveError('error'); }
-  if (!res.ok) throw new DriveError(stateFromStatus(res.status, false));
+  if (!res.ok) {
+    if (res.status === 401) { try { sessionStorage.setItem(TOKEN_KEY, JSON.stringify({ token, exp: 0 })); } catch { /* ignore */ } } // mark expired so later calls say 'expired', not 'disconnected'
+    let reason: string | undefined;
+    if (res.status === 403) {
+      try {
+        const err = ((await res.json()) as { error?: { errors?: { reason?: string }[]; details?: { reason?: string }[] } }).error;
+        reason = err?.errors?.[0]?.reason || err?.details?.[0]?.reason;
+      } catch { /* no JSON body */ }
+    }
+    throw new DriveError(stateFromStatus(res.status, false, reason));
+  }
   return res;
 }
 
@@ -70,7 +93,7 @@ const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
 export async function loadIndex(): Promise<{ state: DriveState; rows: LibRow[] }> {
   if (!authConfigured) return { state: 'disconnected', rows: [] };
   const token = await driveToken();
-  if (!token) return { state: 'disconnected', rows: [] };
+  if (!token) return { state: noToken().state, rows: [] };
   if (!DRIVE_ID) return { state: 'error', rows: [] };
   try {
     const list = await call(`${API}/files?${q({
@@ -98,7 +121,7 @@ export async function fetchAsset(id: string, o: { signal?: AbortSignal; onProgre
     try { const hit = await get<Blob>(key); if (hit) { o.onProgress?.(1); return hit; } } catch { /* ignore */ }
   }
   const token = await driveToken();
-  if (!token) throw new DriveError('expired');
+  if (!token) throw noToken();
   const res = await call(`${API}/files/${id}?${q({ alt: 'media', supportsAllDrives: 'true' })}`, token, {
     signal: o.signal,
     headers: o.range != null ? { Range: `bytes=0-${o.range}` } : {},
@@ -138,7 +161,7 @@ export function thumb(id: string): Promise<string> {
     const key = `lib.thumb.${id}`;
     try { const hit = await get<Blob>(key); if (hit) return URL.createObjectURL(hit); } catch { /* ignore */ }
     const token = await driveToken();
-    if (!token) throw new DriveError('expired');
+    if (!token) throw noToken();
     const meta = await call(`${API}/files/${id}?${q({ fields: 'thumbnailLink', supportsAllDrives: 'true' })}`, token);
     const link = ((await meta.json()) as { thumbnailLink?: string }).thumbnailLink;
     if (!link) throw new DriveError('error');

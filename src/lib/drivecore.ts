@@ -1,8 +1,10 @@
 // Drive client pure logic: error states, copy, cache rules. No runtime imports.
 export type DriveState = 'disconnected' | 'expired' | 'outsider' | 'ok' | 'error';
 
-export function stateFromStatus(status: number, sheetFound: boolean): DriveState {
+/** `reason` is Google's error reason from the JSON body, when there is one. */
+export function stateFromStatus(status: number, sheetFound: boolean, reason?: string): DriveState {
   if (status === 401) return 'expired';
+  if (status === 403 && reason && /insufficientPermissions|SCOPE_INSUFFICIENT/i.test(reason)) return 'disconnected';
   if (status === 403 || status === 404) return 'outsider';
   if (status === 200) return sheetFound ? 'ok' : 'outsider';
   return 'error';
