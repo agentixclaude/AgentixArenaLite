@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { filterRows, facets, type LibRow, type LibTab } from '../../lib/libindex';
-import { visibleRange } from '../../lib/vgrid';
 import { DRIVE_COPY, type DriveState } from '../../lib/drivecore';
 import { thumb, fetchAsset, connectDrive, DriveError } from '../../lib/drive';
 import type { LibRowLike } from '../../lib/libuse';
 import AssetDetail from './AssetDetail';
+import { useGrid, ROW_H, GAP } from './useGrid';
 
 const AUDIO = (t: LibTab) => t === 'music' || t === 'sfx';
 const WIDE = (t: LibTab) => t === 'broll' || t === 'lower' || t === 'templates';
-const ROW_H = 200, GAP = 12, MIN_W = 200;
 
 const lost = (e: unknown, f: (s: DriveState) => void) => { if (e instanceof DriveError && (e.state === 'expired' || e.state === 'disconnected')) f(e.state); };
 
@@ -66,21 +65,11 @@ export default function DriveTab({ tab, state, rows, loading, stage, pick, onUse
   const [bpm, setBpm] = useState<[string, string]>(['', '']);
   const [sel, setSel] = useState<LibRow | null>(null);
   const [msg, setMsg] = useState('');
-  const box = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState({ top: 0, w: 900, h: 600 });
-
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const m = () => setView((v) => ({ ...v, w: el.clientWidth, h: el.clientHeight }));
-    m();
-    const ro = new ResizeObserver(m); ro.observe(el);
-    return () => ro.disconnect();
-  }, [state]);
-
   const n = (s: string) => (s.trim() === '' ? undefined : Number(s));
   const f = useMemo(() => facets(rows, tab), [rows, tab]);
   const list = useMemo(() => filterRows(rows, { tab, text, mood, subject, orientation, minS: n(len[0]), maxS: n(len[1]), minBpm: n(bpm[0]), maxBpm: n(bpm[1]) }), [rows, tab, text, mood, subject, orientation, len, bpm]);
+
+  const { box, onScroll, cols, r } = useGrid(list.length, state);
 
   if (state !== 'ok') {
     return (
@@ -96,8 +85,6 @@ export default function DriveTab({ tab, state, rows, loading, stage, pick, onUse
     );
   }
 
-  const cols = Math.max(1, Math.floor((view.w + GAP) / (MIN_W + GAP)));
-  const r = visibleRange(view.top, view.h, ROW_H, cols, list.length);
   const chips = (label: string, vals: string[], cur: string, set: (v: string) => void) => vals.length > 0 && (
     <div className="cats" aria-label={label}>
       {vals.map((v) => <button key={v} className={cur === v ? 'on' : ''} onClick={() => set(cur === v ? '' : v)}>{v}</button>)}
@@ -118,7 +105,7 @@ export default function DriveTab({ tab, state, rows, loading, stage, pick, onUse
         {tab === 'music' && range('BPM', bpm, setBpm)}
       </div>
       {sel && <AssetDetail row={sel} stage={stage} pick={pick} onUseAsset={onUseAsset} onClose={() => setSel(null)} />}
-      <div className="lscroll" ref={box} onScroll={(e) => setView((v) => ({ ...v, top: e.currentTarget.scrollTop }))}>
+      <div className="lscroll" ref={box} onScroll={onScroll}>
         {list.length === 0 ? <div className="note">{loading ? 'Loading…' : 'Nothing matches.'}</div> : (
           <div style={{ paddingTop: r.padTop, paddingBottom: r.padBottom }}>
             <div className={'lvgrid' + (WIDE(tab) ? ' wide' : '')} style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, gridAutoRows: ROW_H - GAP }}>

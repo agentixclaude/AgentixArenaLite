@@ -5,6 +5,7 @@ import { GROUPS, MOTIFS, type GroupId } from '../lib/looks';
 import Icon from '../components/Icon';
 import DeviceNote from '../components/DeviceNote';
 import DriveTab from './library/DriveTab';
+import StockTab from './library/StockTab';
 import { LIB_TABS, type LibRow, type LibTab } from '../lib/libindex';
 import { loadIndex, cachedIndex, type DriveState } from '../lib/drive';
 import type { LibRowLike } from '../lib/libuse';
@@ -71,7 +72,7 @@ export default function Library({ current, currentCap, onPick, onPickCap, onUse,
         <button className={tab === 'stock' ? 'on' : ''} onClick={() => setTab('stock')}>Stock</button>
       </div>
 
-      {tab === 'stock' ? <p className="note">Stock search comes next.</p>
+      {tab === 'stock' ? <StockTab stage={stage} pick={pick} onUseAsset={onUseAsset} />
       : tab !== 'presets' && tab !== 'captions' ? <DriveTab key={tab} tab={tab} {...idx} stage={stage} pick={pick} onUseAsset={onUseAsset} onLost={(state) => setIdx((x) => ({ ...x, state }))} />
       : tab === 'presets' ? (
         <>
