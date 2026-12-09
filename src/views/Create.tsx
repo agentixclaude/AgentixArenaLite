@@ -22,7 +22,7 @@ import { makeAsset, type BrollAsset } from '../lib/broll';
 import { lum as lumOf, type LayerId, type TextProps } from '../lib/text';
 import type { ShotEdit } from '../lib/style';
 import DeviceNote from '../components/DeviceNote';
-import { useAction, useBlocked, userSfxTimes, type LibRowLike } from '../lib/libuse';
+import { useAction, useBlocked, userSfxTimes, sfxPlaceTime, type LibRowLike } from '../lib/libuse';
 import { shotAt } from '../lib/timeline';
 
 /** A still of one background motif in the current palette. */
@@ -492,8 +492,9 @@ export default function Create({ defaultPack, defaultCap, openId, onOpened, onSa
         case 'music': if (await pickMusic(file, say)) say('Music set'); return;
         case 'sfx': {
           try { await sfxBuf({ id: row.id, blob }, 48000); } catch { say('That file could not be opened.'); return; }
-          upd((p) => ({ userSfx: [...(p.userSfx ?? []), { id: row.id, name: row.name, blob, t }] }));
-          say(`Sound effect added at ${fmt(t)}`);
+          const at = sfxPlaceTime(t, edit.duration);
+          upd((p) => ({ userSfx: [...(p.userSfx ?? []), { id: row.id, name: row.name, blob, t: at }] }));
+          say(`Sound effect added at ${fmt(at)}`);
           return;
         }
         case 'bg': if (await pickPhoto(file, say)) { setBgTab('photo'); say('Background photo set'); } return;

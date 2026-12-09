@@ -26,3 +26,6 @@ export function useBlocked(stage: string): string | null {
 /** Start times that land inside the video (the last 50 ms is too short to hear), sorted. */
 export const userSfxTimes = (list: { t: number }[], duration: number): number[] =>
   list.map((x) => x.t).filter((t) => t >= 0 && t <= duration - 0.05).sort((a, b) => a - b);
+
+/** Where a user SFX goes when Use is pressed at `now`: inside the range userSfxTimes keeps (the playhead can sit at the very end). */
+export const sfxPlaceTime = (now: number, duration: number): number => Math.max(0, Math.min(now, duration - 0.05));
