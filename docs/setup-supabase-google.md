@@ -16,6 +16,7 @@ In Google Cloud Console, create a project (or reuse one), then:
 2. **Credentials → Create credentials → OAuth client ID → Web application.**
 3. Under **Authorized redirect URIs** add the callback shown on Supabase's Google provider page (it looks like `https://<your-project>.supabase.co/auth/v1/callback`).
 4. Copy the Client ID and Secret into Supabase's Google provider and save.
+5. **APIs & Services → Library**: enable the **Google Drive API** (and the **Google Sheets API** for the refresh script). Do this in the Cloud project of this web client and in the project of the desktop client used by `scripts/refresh-library.mjs`, if that is a different project. Without it the Library shows "Couldn't reach Google Drive".
 
 ## 4. Add the redirect URLs
 In Supabase, **Authentication → URL Configuration → Redirect URLs**, add all three:
