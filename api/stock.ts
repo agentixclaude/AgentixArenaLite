@@ -1,4 +1,4 @@
-import { normPexels, normPixabay, interleave, byOrientation, parseStockQuery, cacheHeader, type StockItem } from '../src/lib/stock.ts';
+import { normPexels, normPixabay, interleave, byOrientation, parseStockQuery, cacheHeader, type StockItem } from '../src/lib/stock.js'; // .js: Vercel compiles to JS, so a .ts specifier fails at runtime
 
 
 // A failing provider is skipped; nothing from the provider (error body, URL, key) reaches the client.
