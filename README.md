@@ -22,6 +22,10 @@
 
 <img src="docs/readme/presets.jpg" alt="The library: a look for every subject" width="100%">
 
+## Library
+
+The Library reads the team Shared Drive through an index sheet. Connect Drive asks for read-only Drive access. The Stock tab searches Pexels and Pixabay. Setup steps are in [docs/setup-supabase-google.md](docs/setup-supabase-google.md), and the index refresh is in [scripts/README-library.md](scripts/README-library.md).
+
 <img src="docs/readme/feat.jpg" alt="What's inside: captions, motion, look, sound, cut-out, Pro" width="100%">
 
 <img src="docs/readme/screens.jpg" alt="The app" width="100%">
