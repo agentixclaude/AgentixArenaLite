@@ -8,6 +8,7 @@
 // "before user created" hook or RLS on Pro tables) before Pro stores real data.
 import { createClient, type SupabaseClient, type Session } from '@supabase/supabase-js';
 import { signInAllowed, bypassAllowed, flagOn } from './team';
+import { clearLibraryCache } from './drive'; // drive imports auth too; used only at call time, so the cycle is safe
 
 export type Role = 'admin' | 'editor' | 'client';
 export interface ProUser { email: string; name: string; role: Role; preview?: boolean }
@@ -99,5 +100,6 @@ export function enterPreview(): ProUser {
 
 export async function signOut() {
   try { sessionStorage.removeItem(PREVIEW_KEY); sessionStorage.removeItem('aal.drive'); sessionStorage.removeItem('aal.drive.pending'); } catch { /* ignore */ }
+  await clearLibraryCache(); // shared browser: the next account must not see this one's library
   await sb()?.auth.signOut();
 }

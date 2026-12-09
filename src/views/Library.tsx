@@ -46,9 +46,9 @@ function useDemoLoop() {
   };
 }
 
-interface Props { current: string; currentCap: string; onPick: (id: string) => void; onPickCap: (id: string) => void; onUse: (id: string) => void; stage: string; pick?: { shot: string } | null; onUseAsset: (row: LibRowLike, blob: Blob, shot?: string) => void }
+interface Props { current: string; currentCap: string; onPick: (id: string) => void; onPickCap: (id: string) => void; onUse: (id: string) => void; stage: string; exporting: boolean; pick?: { shot: string } | null; onUseAsset: (row: LibRowLike, blob: Blob, shot?: string) => void }
 
-export default function Library({ current, currentCap, onPick, onPickCap, onUse, stage, pick, onUseAsset }: Props) {
+export default function Library({ current, currentCap, onPick, onPickCap, onUse, stage, exporting, pick, onUseAsset }: Props) {
   const reg = useDemoLoop();
   const [tab, setTab] = useState<'presets' | 'captions' | 'stock' | LibTab>(pick ? 'broll' : 'presets');
   const [idx, setIdx] = useState<{ state: DriveState; rows: LibRow[]; loading: boolean }>({ state: 'disconnected', rows: [], loading: true });
@@ -73,7 +73,7 @@ export default function Library({ current, currentCap, onPick, onPickCap, onUse,
       </div>
 
       {tab === 'stock' ? <StockTab stage={stage} pick={pick} onUseAsset={onUseAsset} />
-      : tab !== 'presets' && tab !== 'captions' ? <DriveTab key={tab} tab={tab} {...idx} stage={stage} pick={pick} onUseAsset={onUseAsset} onLost={(state) => setIdx((x) => ({ ...x, state }))} />
+      : tab !== 'presets' && tab !== 'captions' ? <DriveTab key={tab} tab={tab} {...idx} stage={stage} exporting={exporting} pick={pick} onUseAsset={onUseAsset} onLost={(state) => setIdx((x) => ({ ...x, state }))} />
       : tab === 'presets' ? (
         <>
           <div className={'lauto' + (current === 'auto' ? ' on' : '')}>

@@ -9,6 +9,7 @@ import type { SoundSettings } from './sound';
 import type { GroupId, HookStyle, MotifId } from './looks';
 import type { BaseBg } from './basebg';
 import type { UserSfx } from './libuse';
+import { clearLibraryCache } from './drive';
 
 export interface Project {
   id: string;
@@ -68,13 +69,15 @@ async function writeRaw(p: Project) {
   await set('m:' + p.id, { ...meta, hasVideo: !!file } as ProjectMeta);
 }
 
-/** Save; if the browser is out of space, drop saved videos from the oldest projects and retry. */
+/** Save; if the browser is out of space, first drop the library cache, then saved videos from the oldest projects, and retry. */
 export async function saveProject(p: Project): Promise<{ freed: string[] }> {
   p.updated = Date.now();
   const freed: string[] = [];
-  for (let attempt = 0; attempt < 8; attempt++) {
+  let libCleared = false;
+  for (let attempt = 0; attempt < 9; attempt++) {
     try { await writeRaw(p); return { freed }; } catch (e) {
       if (!isQuota(e)) throw e;
+      if (!libCleared) { libCleared = true; await clearLibraryCache(); continue; } // re-downloadable, so it goes first
       const victim = (await listProjects()).filter((m) => m.id !== p.id && m.hasVideo).pop();
       if (!victim) {
         // nothing else to free: keep this project's edit but not its video

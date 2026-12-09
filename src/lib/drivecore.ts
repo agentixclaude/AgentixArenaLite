@@ -5,6 +5,8 @@ export type DriveState = 'disconnected' | 'expired' | 'outsider' | 'ok' | 'error
 export function stateFromStatus(status: number, sheetFound: boolean, reason?: string): DriveState {
   if (status === 401) return 'expired';
   if (status === 403 && reason && /insufficientPermissions|SCOPE_INSUFFICIENT/i.test(reason)) return 'disconnected';
+  // Drive API not enabled, or a rate limit: a setup or load problem, not proof the account is outside the team.
+  if (status === 403 && reason && /accessNotConfigured|SERVICE_DISABLED|rateLimitExceeded|RATE_LIMIT_EXCEEDED|dailyLimitExceeded/i.test(reason)) return 'error';
   if (status === 403 || status === 404) return 'outsider';
   if (status === 200) return sheetFound ? 'ok' : 'outsider';
   return 'error';
@@ -20,6 +22,9 @@ export const DRIVE_COPY: Record<DriveState, string> = {
 
 export const cacheFresh = (cached: { modifiedTime: string } | undefined, modifiedTime: string): boolean =>
   !!cached && cached.modifiedTime === modifiedTime;
+
+/** A cached library entry is only for the signed-in user who wrote it. */
+export const cachedFor = (c: { uid?: string } | undefined, uid: string | null): boolean => !!c && !!uid && c.uid === uid;
 
 export const shouldCache = (bytes: number): boolean => bytes <= 200e6;
 

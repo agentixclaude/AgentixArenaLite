@@ -3,6 +3,7 @@ import { filterRows, facets, type LibRow, type LibTab } from '../../lib/libindex
 import { DRIVE_COPY, type DriveState } from '../../lib/drivecore';
 import { thumb, fetchAsset, connectDrive, DriveError } from '../../lib/drive';
 import type { LibRowLike } from '../../lib/libuse';
+import { signOutNeedsConfirm } from '../../lib/route';
 import AssetDetail from './AssetDetail';
 import { useGrid, ROW_H, GAP } from './useGrid';
 
@@ -54,9 +55,9 @@ function Cell({ row, on, onOpen, onLost }: { row: LibRow; on: boolean; onOpen: (
   );
 }
 
-interface Props { tab: LibTab; state: DriveState; rows: LibRow[]; loading: boolean; stage: string; pick?: { shot: string } | null; onUseAsset: (row: LibRowLike, blob: Blob, shot?: string) => void; onLost: (s: DriveState) => void }
+interface Props { tab: LibTab; state: DriveState; rows: LibRow[]; loading: boolean; stage: string; exporting: boolean; pick?: { shot: string } | null; onUseAsset: (row: LibRowLike, blob: Blob, shot?: string) => void; onLost: (s: DriveState) => void }
 
-export default function DriveTab({ tab, state, rows, loading, stage, pick, onUseAsset, onLost }: Props) {
+export default function DriveTab({ tab, state, rows, loading, stage, exporting, pick, onUseAsset, onLost }: Props) {
   const [text, setText] = useState('');
   const [mood, setMood] = useState('');
   const [subject, setSubject] = useState('');
@@ -77,7 +78,7 @@ export default function DriveTab({ tab, state, rows, loading, stage, pick, onUse
         {loading && state === 'disconnected' ? 'Loading…' : DRIVE_COPY[state]}
         {(!loading || state === 'expired') && (state === 'disconnected' || state === 'expired') && (
           <div style={{ marginTop: 10 }}>
-            <button className="btn btn-o btn-sm" onClick={async () => setMsg((await connectDrive()) ?? '')}>{state === 'expired' ? 'Reconnect' : 'Connect Drive'}</button>
+            <button className="btn btn-o btn-sm" onClick={async () => setMsg((await connectDrive(signOutNeedsConfirm(stage, exporting))) ?? '')}>{state === 'expired' ? 'Reconnect' : 'Connect Drive'}</button>
             {msg && <div style={{ marginTop: 6 }}>{msg}</div>}
           </div>
         )}
@@ -104,7 +105,7 @@ export default function DriveTab({ tab, state, rows, loading, stage, pick, onUse
         {range('Length (s)', len, setLen)}
         {tab === 'music' && range('BPM', bpm, setBpm)}
       </div>
-      {sel && <AssetDetail row={sel} stage={stage} pick={pick} onUseAsset={onUseAsset} onClose={() => setSel(null)} />}
+      {sel && <AssetDetail row={sel} stage={stage} exporting={exporting} pick={pick} onUseAsset={onUseAsset} onClose={() => setSel(null)} />}
       <div className="lscroll" ref={box} onScroll={onScroll}>
         {list.length === 0 ? <div className="note">{loading ? 'Loading…' : 'Nothing matches.'}</div> : (
           <div style={{ paddingTop: r.padTop, paddingBottom: r.padBottom }}>

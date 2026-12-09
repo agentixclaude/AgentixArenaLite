@@ -1,9 +1,9 @@
 // Per-user Google Drive (read-only) client: Connect Drive redirect, cached index, asset + thumbnail blobs.
 // Never log tokens, file names or ids.
-import { get, set } from 'idb-keyval';
+import { get, set, keys, delMany, clear, createStore } from 'idb-keyval';
 import { sb, authConfigured } from './auth';
 import { rowsFromCsv, type LibRow } from './libindex';
-import { stateFromStatus, cacheFresh, shouldCache, tokenValid, type DriveState } from './drivecore';
+import { stateFromStatus, cacheFresh, cachedFor, shouldCache, tokenValid, type DriveState } from './drivecore';
 
 export type { DriveState };
 
@@ -11,6 +11,11 @@ const API = 'https://www.googleapis.com/drive/v3';
 const TOKEN_KEY = 'aal.drive';
 const SHEET_NAME = 'Agentix Library Index';
 const DRIVE_ID = import.meta.env.VITE_LIBRARY_DRIVE_ID as string | undefined;
+// Library cache (index, thumbnails, assets) lives in its own store, apart from projects, so it can be wiped whole.
+const lib = createStore('aal-lib', 'cache');
+export async function clearLibraryCache() { try { await clear(lib); } catch { /* idb unavailable */ } }
+// One-time cleanup: older builds kept lib.* in the projects store.
+void keys().then((ks) => { const old = ks.filter((k) => String(k).startsWith('lib.')); return old.length ? delMany(old) : undefined; }).catch(() => {});
 
 export class DriveError extends Error {
   state: DriveState;
@@ -38,32 +43,36 @@ function capture(token: string | null | undefined) {
 const noToken = (): DriveError => new DriveError(stored() ? 'expired' : 'disconnected');
 
 let subscribed = false;
+let uid: string | null = null; // signed-in user the cached index belongs to
 /** Async (not sync as the brief had it): the provider token is read from the session. */
 export async function driveToken(): Promise<string | null> {
   const c = sb();
   if (!c) return null;
   if (!subscribed) {
     subscribed = true;
-    c.auth.onAuthStateChange((e, s) => { if (e === 'SIGNED_OUT') clearToken(); else capture(s?.provider_token); });
+    c.auth.onAuthStateChange((e, s) => { if (e === 'SIGNED_OUT') { clearToken(); uid = null; void clearLibraryCache(); } else capture(s?.provider_token); });
   }
   const { data } = await c.auth.getSession();
+  uid = data.session?.user.id ?? null;
   if (!data.session) { clearToken(); return null; }
   capture(data.session.provider_token);
   const t = stored();
   return t && tokenValid(t, Date.now()) ? t.token : null;
 }
 
-/** Full-page redirect (no pop-up: COOP breaks it). Returns an error message or null. */
-export async function connectDrive(): Promise<string | null> {
+/** Full-page redirect (no pop-up: COOP breaks it). Returns an error message or null.
+ *  `busy`: a video is processing or exporting; the reload would stop it, so ask first. */
+export async function connectDrive(busy = false): Promise<string | null> {
   const c = sb();
   if (!c) return 'Sign-in is not set up on this deploy yet.';
+  if (busy && !window.confirm('A video is still processing. Connecting Drive reloads the page and stops it. Continue?')) return null;
   try { sessionStorage.setItem(PENDING_KEY, '1'); } catch { /* private mode */ }
   const { error } = await c.auth.signInWithOAuth({
     provider: 'google',
     options: {
       scopes: 'https://www.googleapis.com/auth/drive.readonly',
       redirectTo: location.origin + location.pathname + '#library',
-      queryParams: { prompt: 'consent', include_granted_scopes: 'true' },
+      queryParams: { include_granted_scopes: 'true' },
     },
   });
   if (error) { try { sessionStorage.removeItem(PENDING_KEY); } catch { /* ignore */ } }
@@ -90,10 +99,12 @@ async function call(url: string, token: string, init: RequestInit = {}): Promise
 
 const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
 
-/** Cached rows with no network, only for someone who has connected Drive this session. */
+type CachedIndex = { uid?: string; modifiedTime: string; rows: LibRow[] };
+
+/** Cached rows with no network, only for the same user, once they have connected Drive this session. */
 export async function cachedIndex(): Promise<LibRow[] | null> {
   if (!(await driveToken())) return null;
-  try { return (await get<{ rows: LibRow[] }>('lib.index'))?.rows ?? null; } catch { return null; }
+  try { const c = await get<CachedIndex>('lib.index', lib); return c && cachedFor(c, uid) ? c.rows : null; } catch { return null; }
 }
 
 export async function loadIndex(): Promise<{ state: DriveState; rows: LibRow[] }> {
@@ -105,16 +116,16 @@ export async function loadIndex(): Promise<{ state: DriveState; rows: LibRow[] }
     const list = await call(`${API}/files?${q({
       q: `name='${SHEET_NAME}' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false`,
       corpora: 'drive', driveId: DRIVE_ID, includeItemsFromAllDrives: 'true', supportsAllDrives: 'true',
-      fields: 'files(id,modifiedTime)', pageSize: '1',
+      fields: 'files(id,modifiedTime)', pageSize: '1', orderBy: 'modifiedTime desc',
     })}`, token);
     const file = ((await list.json()) as { files?: { id: string; modifiedTime: string }[] }).files?.[0];
     if (!file) return { state: stateFromStatus(200, false), rows: [] };
-    let cached: { modifiedTime: string; rows: LibRow[] } | undefined;
-    try { cached = await get('lib.index'); } catch { /* idb unavailable */ }
-    if (cached && cacheFresh(cached, file.modifiedTime)) return { state: 'ok', rows: cached.rows };
+    let cached: CachedIndex | undefined;
+    try { cached = await get('lib.index', lib); } catch { /* idb unavailable */ }
+    if (cached && cachedFor(cached, uid) && cacheFresh(cached, file.modifiedTime)) return { state: 'ok', rows: cached.rows };
     const csv = await call(`${API}/files/${file.id}/export?${q({ mimeType: 'text/csv' })}`, token);
     const rows = rowsFromCsv(await csv.text());
-    try { await set('lib.index', { modifiedTime: file.modifiedTime, rows }); } catch { /* ignore */ }
+    try { await set('lib.index', { uid: uid ?? undefined, modifiedTime: file.modifiedTime, rows } satisfies CachedIndex, lib); } catch { /* ignore */ }
     return { state: 'ok', rows };
   } catch (e) {
     return { state: e instanceof DriveError ? e.state : 'error', rows: [] };
@@ -123,11 +134,11 @@ export async function loadIndex(): Promise<{ state: DriveState; rows: LibRow[] }
 
 export async function fetchAsset(id: string, o: { signal?: AbortSignal; onProgress?: (p: number) => void; range?: number } = {}): Promise<Blob> {
   const key = `lib.asset.${id}`;
-  if (o.range == null) {
-    try { const hit = await get<Blob>(key); if (hit) { o.onProgress?.(1); return hit; } } catch { /* ignore */ }
-  }
-  const token = await driveToken();
+  const token = await driveToken(); // checked before the cache, so a signed-out tab can't read it
   if (!token) throw noToken();
+  if (o.range == null) {
+    try { const hit = await get<Blob>(key, lib); if (hit) { o.onProgress?.(1); return hit; } } catch { /* ignore */ }
+  }
   const res = await call(`${API}/files/${id}?${q({ alt: 'media', supportsAllDrives: 'true' })}`, token, {
     signal: o.signal,
     headers: o.range != null ? { Range: `bytes=0-${o.range}` } : {},
@@ -150,7 +161,7 @@ export async function fetchAsset(id: string, o: { signal?: AbortSignal; onProgre
     blob = await res.blob();
   }
   o.onProgress?.(1);
-  if (o.range == null && shouldCache(blob.size)) { try { await set(key, blob); } catch { /* quota */ } }
+  if (o.range == null && shouldCache(blob.size)) { try { await set(key, blob, lib); } catch { /* quota */ } }
   return blob;
 }
 
@@ -165,9 +176,9 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
 export function thumb(id: string): Promise<string> {
   return slot(async () => {
     const key = `lib.thumb.${id}`;
-    try { const hit = await get<Blob>(key); if (hit) return URL.createObjectURL(hit); } catch { /* ignore */ }
     const token = await driveToken();
     if (!token) throw noToken();
+    try { const hit = await get<Blob>(key, lib); if (hit) return URL.createObjectURL(hit); } catch { /* ignore */ }
     const meta = await call(`${API}/files/${id}?${q({ fields: 'thumbnailLink', supportsAllDrives: 'true' })}`, token);
     const link = ((await meta.json()) as { thumbnailLink?: string }).thumbnailLink;
     if (!link) throw new DriveError('error');
@@ -177,7 +188,7 @@ export function thumb(id: string): Promise<string> {
     if (!res) { try { const r = await fetch(link, { headers: { Authorization: `Bearer ${token}` } }); if (r.ok) res = r; } catch { /* fall through */ } }
     if (!res) throw new DriveError('error');
     const blob = await res.blob();
-    try { await set(key, blob); } catch { /* quota */ }
+    try { await set(key, blob, lib); } catch { /* quota */ }
     return URL.createObjectURL(blob);
   });
 }

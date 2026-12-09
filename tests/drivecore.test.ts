@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stateFromStatus, DRIVE_COPY, cacheFresh, shouldCache, tokenValid } from '../src/lib/drivecore.ts';
+import { stateFromStatus, DRIVE_COPY, cacheFresh, shouldCache, tokenValid, cachedFor } from '../src/lib/drivecore.ts';
 
 test('stateFromStatus maps statuses', () => {
   assert.equal(stateFromStatus(401, false), 'expired');
@@ -34,4 +34,21 @@ test('403 insufficient scope means not connected, not outsider', () => {
   assert.equal(stateFromStatus(403, false, 'ACCESS_TOKEN_SCOPE_INSUFFICIENT'), 'disconnected');
   assert.equal(stateFromStatus(403, false, 'forbidden'), 'outsider');
   assert.equal(stateFromStatus(403, false), 'outsider');
+});
+
+test('403 for a setup slip or a rate limit is an error, not outsider', () => {
+  for (const r of ['accessNotConfigured', 'userRateLimitExceeded', 'rateLimitExceeded', 'dailyLimitExceeded', 'SERVICE_DISABLED', 'RATE_LIMIT_EXCEEDED']) {
+    assert.equal(stateFromStatus(403, false, r), 'error', r);
+  }
+  assert.equal(stateFromStatus(403, false, 'insufficientPermissions'), 'disconnected');
+  assert.equal(stateFromStatus(403, false, 'forbidden'), 'outsider');
+  assert.equal(stateFromStatus(404, false, 'notFound'), 'outsider');
+});
+
+test('cachedFor: the library cache belongs to the user who wrote it', () => {
+  assert.equal(cachedFor({ uid: 'u1' }, 'u1'), true);
+  assert.equal(cachedFor({ uid: 'u1' }, 'u2'), false);
+  assert.equal(cachedFor({}, 'u1'), false); // old entry with no owner
+  assert.equal(cachedFor(undefined, 'u1'), false);
+  assert.equal(cachedFor({ uid: 'u1' }, null), false);
 });

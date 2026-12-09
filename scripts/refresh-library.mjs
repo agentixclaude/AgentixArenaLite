@@ -107,13 +107,13 @@ async function api(url, init = {}) {
 }
 const json = async (url, init) => (await api(url, init)).json();
 
-async function listAll(q, fields) {
+async function listAll(q, fields, orderBy) {
   const out = [];
   let page = '';
   do {
     const j = await json(`${API}/files?` + new URLSearchParams({
       corpora: 'drive', driveId: DRIVE, includeItemsFromAllDrives: 'true', supportsAllDrives: 'true',
-      pageSize: '1000', q, fields: `nextPageToken,files(${fields})`, ...(page && { pageToken: page }),
+      pageSize: '1000', q, fields: `nextPageToken,files(${fields})`, ...(orderBy && { orderBy }), ...(page && { pageToken: page }),
     }));
     out.push(...j.files); page = j.nextPageToken ?? '';
   } while (page);
@@ -189,7 +189,7 @@ if (!fresh.length) throw new Error('No assets found under the library folders: c
 
 // ---------- 2. find the sheet, merge with what the team already tagged ----------
 const q = `name='${SHEET_NAME}' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false`;
-let sheetId = (await listAll(q, 'id'))[0]?.id ?? null;
+let sheetId = (await listAll(q, 'id', 'modifiedTime desc'))[0]?.id ?? null; // newest wins if a duplicate exists
 const exportCsv = async () => (await api(`${API}/files/${sheetId}/export?mimeType=text/csv&${ALL}`)).text();
 async function readSheet() {
   if (!sheetId) return [];

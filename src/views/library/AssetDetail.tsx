@@ -3,14 +3,15 @@ import type { LibRow } from '../../lib/libindex';
 import { useAction, useBlocked, type LibRowLike } from '../../lib/libuse';
 import { DRIVE_COPY } from '../../lib/drivecore';
 import { fetchAsset, connectDrive, DriveError } from '../../lib/drive';
+import { signOutNeedsConfirm } from '../../lib/route';
 
 const LABEL = { broll: 'Use on shot', music: 'Set as music', sfx: 'Add at playhead', bg: 'Use as background', canvas: 'Use as background', download: 'Download', open: 'Open in Drive' } as const;
 const mb = (n: number | null) => (n == null ? '' : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 const secs = (n: number | null) => (n == null ? '' : `${Math.floor(n / 60)}:${String(Math.round(n % 60)).padStart(2, '0')}`);
 
-interface Props { row: LibRow; stage: string; pick?: { shot: string } | null; onUseAsset: (row: LibRowLike, blob: Blob, shot?: string) => void; onClose: () => void }
+interface Props { row: LibRow; stage: string; exporting: boolean; pick?: { shot: string } | null; onUseAsset: (row: LibRowLike, blob: Blob, shot?: string) => void; onClose: () => void }
 
-export default function AssetDetail({ row, stage, pick, onUseAsset, onClose }: Props) {
+export default function AssetDetail({ row, stage, exporting, pick, onUseAsset, onClose }: Props) {
   const [p, setP] = useState<number | null>(null);
   const [err, setErr] = useState('');
   const [expired, setExpired] = useState(false);
@@ -53,7 +54,7 @@ export default function AssetDetail({ row, stage, pick, onUseAsset, onClose }: P
           <button className="btn btn-g btn-sm" style={{ marginTop: 6 }} onClick={() => ac.current?.abort()}>Cancel</button></div>
       )}
       {err && <div className="note">{err}</div>}
-      {expired && <div className="note">{DRIVE_COPY.expired} <button className="btn btn-g btn-sm" onClick={() => connectDrive()}>Reconnect</button></div>}
+      {expired && <div className="note">{DRIVE_COPY.expired} <button className="btn btn-g btn-sm" onClick={() => connectDrive(signOutNeedsConfirm(stage, exporting))}>Reconnect</button></div>}
     </div>
   );
 }
