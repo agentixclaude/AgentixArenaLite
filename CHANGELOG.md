@@ -2,6 +2,13 @@
 
 Every change is listed here. More → What's new shows customers only what they can use.
 
+## 0.29.0 · 24 Dec 2026
+
+- Claude edit on the website (api/claude.ts): the same edit, repair rounds and monthly limit as on the dev server
+- Its private instructions, what it was taught and the month's spending are kept in the project's private Blob store; the instructions are loaded once from a file, in Style, Who edits, Claude
+- Each request holds $0.30 of the limit until its real cost is known, so a broken connection is never free
+- Without a key or instructions the page says what is missing, and Smart AI edit works as before
+
 ## 0.28.1 · 24 Dec 2026
 
 - A video shows only words that are said or typed. Gone from every template: the topic and shot number under the polaroid and on panels, cards and posters, "Key point", "next step", "Learn more", Before / After, vs, REC and its clock, film lettering, the news caption's tag and the background made of the topic's name
