@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readInfo, readDeploys, statusOf, type Deploy, type MirrorInfo } from '../mirror/status.ts';
+import { readInfo, ownInfo, readDeploys, statusOf, type Deploy, type MirrorInfo } from '../mirror/status.ts';
 
 const info: MirrorInfo = { version: '0.29.0', commit: 'df65fb3', live: true, builtAt: '2026-12-25T08:57:00Z' };
 const ready: Deploy = { version: '0.29.0', commit: 'df65fb3', state: 'ready', at: 1798117867459 };
@@ -94,4 +94,20 @@ test('statusOf: a release Vercel names without a commit cannot be compared, so t
   assert.equal(s.behind, false);
   assert.equal(s.bar, 'Mirror · v0.29.0 · df65fb3 · live site not checked');
   assert.deepEqual(s.rows[0], ['Live site', 'v0.29.0 · ready since T(1798117867459)']);
+});
+
+const facts = { version: '0.29.0', commit: 'df65fb3', live: true, builtAt: '2026-12-25T09:00:00.000Z' };
+const codeAt = 'https://pages.example/a/b/assets/index-C539ulpQ.js?v=1';
+
+test('ownInfo: facts about the code now running are kept', () => {
+  assert.equal(ownInfo({ ...facts, files: { 'index.html': 'aa', 'assets/index-C539ulpQ.js': 'bb' } }, '0.29.0', codeAt).commit, 'df65fb3');
+  assert.equal(ownInfo(facts, '0.29.0', codeAt).commit, 'df65fb3'); // a plain build lists no files
+  assert.equal(ownInfo({ ...facts, files: { 'assets/index-OTHER123.js': 'bb' } }, '0.29.0', 'blob:https://pages.example/3f1c').commit, 'df65fb3'); // an address that does not name the file cannot be checked
+});
+
+test('ownInfo: facts that were sent without the code they describe are not believed', () => {
+  const none = { version: '0.29.0', commit: '', live: false, builtAt: '' };
+  assert.deepEqual(ownInfo({ ...facts, version: '0.29.1' }, '0.29.0', codeAt), none); // the facts of a newer release, the code of the old one
+  assert.deepEqual(ownInfo({ ...facts, files: { 'index.html': 'aa', 'assets/index-NEWER999.js': 'bb' } }, '0.29.0', codeAt), none); // same version, another code file
+  assert.deepEqual(ownInfo(null, '0.29.0', codeAt), none);
 });

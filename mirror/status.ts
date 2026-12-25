@@ -8,14 +8,27 @@ export interface MirrorInfo { version: string; commit: string; live: boolean; bu
 export interface Deploy { version: string; commit: string; state: 'ready' | 'building' | 'failed'; at: number }
 export interface Status { kind: 'live' | 'preview' | 'unknown'; behind: boolean; bar: string; rows: [string, string][] }
 
-const str = (v: unknown) => (typeof v === 'string' ? v : '');
-const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+export const str = (v: unknown) => (typeof v === 'string' ? v : '');
+export const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 /** mirror.json as the page got it. A page without it (or with something else in its place) still knows its version. */
 export function readInfo(raw: unknown, version: string): MirrorInfo {
   const r = obj(raw);
   if (!str(r.commit) || !str(r.version)) return { version, commit: '', live: false, builtAt: '' };
   return { version: str(r.version), commit: str(r.commit), live: r.live === true, builtAt: str(r.builtAt) };
+}
+
+/**
+ * The facts as the page itself may believe them. mirror.json can reach the page without the code it describes (a
+ * publish that sent only some of its files), and the page would then call itself the live mirror while running older
+ * code. So facts for another version, and facts that list the build's files but not the code file now running, count
+ * as no facts. `url` is the address of the running code file; an address that does not name the file cannot be checked.
+ */
+export function ownInfo(raw: unknown, version: string, url: string): MirrorInfo {
+  const info = readInfo(raw, version), files = Object.keys(obj(obj(raw).files));
+  const self = /index-[\w-]{6,}\.js/.exec(url)?.[0];
+  const other = info.version !== version || (!!self && files.length > 0 && !files.includes('assets/' + self));
+  return other ? readInfo(null, version) : info;
 }
 
 const FAILED = ['ERROR', 'CANCELED', 'BLOCKED'];

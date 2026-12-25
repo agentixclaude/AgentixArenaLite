@@ -148,5 +148,6 @@ Fixtures for the tests: `info = { version: '0.29.0', commit: 'df65fb3', live: tr
 
 - [ ] Version `0.29.1` in `package.json`, `package-lock.json` and `src/lib/version.ts` (with the date); a `CHANGELOG.md` entry. `WHATS_NEW` stays as it is: customers get nothing new.
 - [ ] Pull request into `reboot-step3`; after the checks, merge it. Then a pull request `reboot-step3` into `main` titled `v0.29.1: the site states its version`. Merge only with the owner's yes and green checks.
-- [ ] Before the sync, read the bar's facts: the page must say it is behind the live site. Then follow the README's sync steps.
+- [ ] The page gets this build once before the release (with the owner's yes), built from the work branch while its app is still the live one: until then the page has no status code and cannot say anything about itself.
+- [ ] After the release and before the sync, read the bar's facts: the page must say it is behind the live site. Then follow the README's sync steps.
 - [ ] Verify: the site's `version.json` shows `0.29.1` and the main commit; the page's `mirror.json` shows the same; the template block is unchanged; the database counts are unchanged; no data file was sent.

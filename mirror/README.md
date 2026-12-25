@@ -30,7 +30,8 @@ platform's limits: no other sites inside the page and no outside connections. Fi
 ## How the page knows whether it is in step
 
 Every mirror build writes `mirror.json`: the app version, the commit, whether the app in it is the one on `origin/main`
-(`live`), and when it was built. `scripts/mirror-pack.mjs` adds the list of the build's files to it.
+(`live`), and when it was built. `scripts/mirror-pack.mjs` adds the list of the build's files to it. The page believes
+these facts only when they are for its own version and list the code file it is running.
 
 When the page opens, it asks the owner's Vercel connector for the newest production releases and compares. The bar then
 reads one of:
@@ -39,6 +40,7 @@ reads one of:
 - `Behind the live site · this mirror v0.29.0 · live v0.29.1`
 - `Preview, not live · v0.30.0 · 9f8e7d6`
 - `Mirror · v0.29.0 · df65fb3 · live site not checked` (the connector did not answer)
+- `Mirror · v0.29.0` (the page has no facts it can believe: none yet, or facts about other code than it runs)
 
 The Go live tab shows the same facts as a table. Nothing writes a status anywhere, so the page tells the truth even when
 a sync was missed.
@@ -54,28 +56,45 @@ wrote it, and a cloud task that built these files without having read their sour
    works in).
 2. Run `node scripts/site-version.mjs $(git rev-parse origin/main)`. It waits until the live site reports that commit.
    If it gives up, stop: the release is not out.
-3. Read the page with the Artifact tools, using the one that saves a file to disk, never copying text by hand:
-   `mirror.json` and `index.html`. Note the version id that came with them.
-4. Read what changed in the source since the page's commit: `git log --oneline <page commit>..origin/main`, then the
-   diff of `src/`, `mirror/` and the looks lists. The built files are made in this run from exactly this source, and
-   this reading is what lets you publish them.
+3. Read the page with the Artifact tools, and note what they return:
+   - the page's version id, and its file list with a sha256 for each file;
+   - `index.html`, and `mirror.json` if the list has one, saved to a folder outside this checkout by the tool that
+     writes files to disk. Never copy their text by hand, and never use a copy saved at an earlier time.
+
+   Count the locked templates: `grep -c '"id":"TPL_' <index.html>`. Then check that the page's version id is still the
+   one you noted. If it changed, read everything again.
+4. Read what changed in the source since the page's commit (`commit` in its `mirror.json`):
+   `git log --oneline <page commit>..origin/main`, then the diff of `src/`, `mirror/` and the looks lists. The built
+   files are made in this run from exactly this source, and this reading is what lets you publish them.
 5. Run `npm ci` if needed, then `npm run build:mirror`, then
-   `node scripts/mirror-pack.mjs <index.html> <version id> --page-info <mirror.json>`.
-   For a page whose `mirror.json` lists no files yet, add `--file-list <the page's file list>`.
+
+   ```bash
+   node scripts/mirror-pack.mjs <index.html> <version id> --index-sha <the list's sha256 for index.html> --page-info <mirror.json>
+   ```
+
+   For a page without a `mirror.json`, leave `--page-info` out and pass `--file-list <file>`: the page's file list,
+   written to a file as `{ "files": [{ "path", "sha256" }] }`. Pass `--file-list` as well whenever the page's bar reads
+   only `Mirror · v…`, because its facts and its files then disagree. If the helper refuses, do what its message says.
+   Never get past a refusal by changing what you give it.
 6. Do what the decision says:
    - `up-to-date`: stop. The page already shows this commit.
    - `preview-showing`: stop and tell the owner. A preview is replaced only when they say so (`--replace-preview`).
    - `not-a-live-build`: stop. This checkout is not `origin/main`.
-   - `publish`: publish exactly the plan. Send the `add` files from `dist-mirror/`, remove the `remove` files, in
-     **patch mode**, with the plan's `baseVersion` as the base version. Never use replace mode: it deletes every file
-     that is not named, which would remove the previews, the sample and the private values. If the publish is refused
-     because the page changed, start again from step 3. Using a newer version id instead would overwrite a template
-     that was locked in between.
-7. Check: read `mirror.json` back from the page and compare its commit with `origin/main`; the template count must be
-   the plan's `lockedTemplates`. Keep the `index.html` saved in step 3 until this check has passed.
+   - `publish`: check that `lockedTemplates` is the count from step 3. Then publish exactly the plan in **one call**:
+     every `add` file from `dist-mirror/` and every `remove` file, in **patch mode**, with the plan's `baseVersion` as
+     the base version. Send all of the `add` files or none. If you will not publish one of them, publish nothing and
+     tell the owner: a page that got only some of them would describe code it does not run. Never use replace mode:
+     it deletes every file that is not named, which would remove the previews, the sample and the private values. If
+     the publish is refused because the page changed, start again from step 3. Using a newer version id instead
+     would overwrite a template that was locked in between.
+7. Check, with the page's file list read again: every `add` file is there with the sum the plan gives under `sums`,
+   and no `remove` file is left. Save `index.html` from the page again and count its templates: the count must be the
+   one from step 3. Keep the `index.html` saved in step 3 until both hold. If one does not, the sync is not done: tell
+   the owner what differs, and start again from step 3 with `--file-list`.
 
 A sync never writes to the page database. It never removes a file outside `assets/`, and it never sends
-`cfg/arena.json` over the one the page has. For a page that has no `cfg/arena.json` yet, pass `--cfg <file>` once.
+`cfg/arena.json` over the one the page has. `--cfg <file>` is only for a page whose file list shows no
+`cfg/arena.json`.
 
 ## What stays out of this repository
 
