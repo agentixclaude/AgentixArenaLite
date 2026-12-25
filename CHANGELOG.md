@@ -2,6 +2,13 @@
 
 Every change is listed here. More → What's new shows customers only what they can use.
 
+## 0.29.1 · 25 Dec 2026
+
+- Nothing new for customers
+- The site states its version and commit in /version.json (vite.config.ts), so the step after a release can wait until the release is really out (scripts/site-version.mjs)
+- The backend page, the private page with a working copy of the site, is built from this repository (mirror/, `npm run build:mirror`). Its bar says whether it matches the live site, and a sync after a release sends it only the files that changed (scripts/mirror-pack.mjs, mirror/README.md)
+- The test command names the test files, so it also runs on Node 22
+
 ## 0.29.0 · 24 Dec 2026
 
 - Claude edit on the website (api/claude.ts): the same edit, repair rounds and monthly limit as on the dev server
