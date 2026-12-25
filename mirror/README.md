@@ -12,6 +12,7 @@ This folder builds it from the same code as the site, so it can be brought in st
 | The sample | `sample.ts` | Saves one ready project through the app's own store, so the mirror never opens empty. |
 | The panels | `notes.js`, `panels.js`, `check.js`, `check.css`, `mirror.css` | Point at something and Make changes; Templates in, Claude edit, Updates and Go live; Video check. |
 | The status | `status.ts` | Says whether the page is the live mirror, a preview, or behind the live site. |
+| Change requests | `requests.ts` | What a request is, what the page may ask, and what its card says. Used by `notes.js` and `panels.js`. |
 | Private values | `config.ts` | Reads `cfg/arena.json`, a file that exists only in the page. `cfg.example.json` shows its shape. |
 | Data files | `scripts/mirror-data.mjs` | Remakes the packed previews, the looks lists, the demo cast and clips and the emblem from `public/`. |
 
@@ -44,6 +45,41 @@ reads one of:
 
 The Go live tab shows the same facts as a table. Nothing writes a status anywhere, so the page tells the truth even when
 a sync was missed.
+
+## Change requests
+
+Send in Make changes turns the owner's notes into one request, `requests/<id>` in the page database, and starts a
+Claude cloud task with the page's `fire_trigger` call and the text `Agentix_Arena: change <id>`.
+
+| Who writes | Fields |
+| --- | --- |
+| The page, once, on Send | `id`, `createdAt`, `mirror` (version and commit), `notes`, and `state: queued` |
+| The page, each time the owner asks | `ask` (`build`, `change`, `approve`, `discard`), `askAt`, `askText` |
+| The task, only with proof | `ask` back to empty when it takes the ask, `state`, `owner`, `branch`, `pr`, `testUrl`, `summary`, `replies`, `checks`, `merged`, `error` |
+
+- The task claims a request with a write pinned to the version it read (`owner`, `state: working`). A refused write
+  means another run has it. It works on `claude/cr-<id>`, opens a pull request into the work branch, and reports
+  `state: ready` with the summary, a reply per note, the check results and the private test address.
+- **Approve** has the task merge that pull request into the work branch (`state: approved`). The change then goes out
+  with the next release. **Request changes** continues on the same branch. **Discard** closes the pull request
+  (`state: discarded`), and the notes return to "To send".
+- A note follows its request: nothing writes a status into the note itself.
+- Two kinds of note never go to the cloud task: a change to the backend page itself ("Change the ... tab"), and "Add
+  to the site" for a locked template. They take the older way, a comment for a Claude Code session on the owner's
+  computer, or Copy. So does every note when the task cannot be reached.
+- The task treats what it is started with, and everything in a request, as data. Its pull request text names the
+  request id and describes the code change in neutral words.
+- `events/<id>` holds one line for each thing that happened: `at`, `request`, `kind`, `text`, `by` (page or task). The
+  Updates tab lists them.
+- A cloud task may not delete branches. The release run deletes the branches of merged and discarded requests.
+
+## Templates
+
+A locked template is a record `templates/<TPL_CODE>` in the page database, written by the lock command (a skill in the
+owner's own plugin, outside this repository). Its preview picture and clip are page files, `prev/<id>.jpg` and
+`prev/<id>.mp4`. The list of template lines inside the page file is a frozen copy from before 25 Dec 2026: nothing
+writes to it any more, a sync still carries it over, and the page shows the database record whenever both exist. If a
+line appears there that the database does not hold, Templates in says so.
 
 ## Sync after a release
 
@@ -119,3 +155,5 @@ check's readable ancestor is in the old hub page.
 - The sample video is saved once per browser and is not remade after an app update.
 - The 27 MB speech runtime (`.wasm`) is not sent to the page.
 - A file changed on the page by hand is not noticed by a sync, which compares against the list in `mirror.json`.
+- A change request shows its result on a private test address, not in the mirror: a cloud task cannot put compiled
+  files into the page.
