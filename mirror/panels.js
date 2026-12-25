@@ -7,7 +7,7 @@ import siteStyles from '../public/looks/classic/old-styles.json';
 import checkCss from './check.css?inline';
 import { cfg, claudeText } from './config';
 import { readDeploys, statusOf } from './status';
-import { addNote, approvedNotes, markReleased, openMakeChanges, reopenNote, sendToClaude, setBackendTab, setStatus, unapprovedCount, watchNotes } from './notes.js';
+import { addNote, approvedNotes, followUp, markReleased, openMakeChanges, reopenNote, sendToClaude, setBackendTab, setStatus, unapprovedCount, watchNotes, watchRequests } from './notes.js';
 import { createCheckApp } from './check.js';
 
 const SITE_STYLES = siteStyles;
@@ -57,6 +57,8 @@ let jobs = {};
 let strayCards = 0;
 let changes = [];
 let releases = [];
+let events = []; // what really happened to change requests, newest first: written by the page (asks) and by the task (results)
+let templatesLoaded = false;
 let deploys = null; // the site's production releases as Vercel reports them, newest first; null until asked
 let mirrorInfo = { version: VERSION, commit: '', live: false, builtAt: '' };
 let goLiveTab;
@@ -75,6 +77,7 @@ function templatesPanel() {
     n.setAttribute('role', 'status');
     const r = dom('div', { className: 'tp-grid' });
     const i = dom('p', { className: 'lead' });
+    const fileOnly = dom('p', { className: 'm' });
     const a = dom('input', { type: 'search', placeholder: 'Name, code or series', oninput: () => {
             e = a.value.trim().toLowerCase();
             c();
@@ -131,6 +134,9 @@ function templatesPanel() {
         const n = lockedTemplates();
         const a = n.filter(e => !onSite.has(e.id));
         i.textContent = `${n.length} approved edits. ${a.length ? `${a.length} are not on the site yet.` : 'All of them are on the site.'}`;
+        // templates belong in the database; a line that is only in the page file came from an old lock command
+        const onlyInFile = templatesLoaded ? (window.LOCKED ?? []).filter(e => e?.id && !dbTemplates.some(t => t.id === e.id)).map(e => e.id) : [];
+        fileOnly.textContent = onlyInFile.length ? `${onlyInFile.length} ${onlyInFile.length === 1 ? 'template is' : 'templates are'} only in the page file, not in the database: ${onlyInFile.join(', ')}. Ask Claude to copy ${onlyInFile.length === 1 ? 'it' : 'them'} over.` : '';
         const o = (t ? a : n).filter(t => !e || [t.id, t.code, t.name, t.title, t.series, t.client].join(' ').toLowerCase().includes(e));
         r.replaceChildren(...o.map(s));
         if (!o.length) {
@@ -139,7 +145,7 @@ function templatesPanel() {
     };
     refreshers.set('templates', c);
     c();
-    return dom('div', { className: 'bk' }, dom('header', {}, dom('h1', {}, 'Templates in'), i), dom('div', { className: 'bar' }, a, o), n, r);
+    return dom('div', { className: 'bk' }, dom('header', {}, dom('h1', {}, 'Templates in'), i, fileOnly), dom('div', { className: 'bar' }, a, o), n, r);
 }
 let checkApp = null;
 let checkHost = null;
@@ -532,7 +538,11 @@ function goLivePanel() {
         const v = approvedNotes();
         const y = u();
         const b = unapprovedCount();
-        o.replaceChildren(dom('h2', {}, v.length ? `Approved (${v.length})` : 'Nothing approved yet'), dom('p', { className: 'lead' }, v.length ? `Untick what should wait.${b ? ` ${b} not approved ${b === 1 ? 'stays' : 'stay'} out.` : ''}` : 'Approve what looks right in Make changes and it shows here, ready to go live.'), ...v.map(n => {
+        o.replaceChildren(dom('h2', {}, v.length ? `Approved (${v.length})` : 'Nothing approved yet'), dom('p', { className: 'lead' }, v.length ? `${v.some(e => e.request) ? 'Changes approved on a request are already in the work branch.' : ''}${v.some(e => !e.request) ? ' Untick what should wait.' : ''}${b ? ` ${b} not approved ${b === 1 ? 'stays' : 'stay'} out.` : ''}`.trim() : 'Approve what looks right in Make changes and it shows here, ready to go live.'), ...v.map(n => {
+            if (n.request) {
+                // it goes out with the next release, so there is nothing to untick; taking it back is a new request
+                return dom('article', { className: 'up pick' }, dom('span', { className: 'in' }, '✓'), dom('div', {}, dom('h3', {}, n.name), dom('small', {}, n.request), dom('p', {}, n.text), n.reply ? dom('p', {}, `Done: ${n.reply}`) : '', btn('Not yet, change it', () => followUp(n))));
+            }
             const r = dom('input', { type: 'checkbox', checked: !e.has(n.id), onchange: () => {
                     if (r.checked) {
                         e.delete(n.id);
@@ -593,13 +603,20 @@ function updatesPanel() {
         n.replaceChildren(...changes.length ? [dom('h2', {}, 'Changes you asked for'), ...changes.map(e => dom('article', { className: 'up' }, dom('small', {}, [dateLabel(e.approvedAt ?? e.at), e.state].filter(Boolean).join(' · ')), dom('h3', {}, e.name), dom('p', {}, `You: ${e.text}`), e.reply ? dom('p', {}, `Done: ${e.reply}`) : null))] : []);
         n.hidden = !changes.length;
     };
+    const ev = dom('section');
+    const showEvents = () => {
+        ev.replaceChildren(...events.length ? [dom('h2', {}, 'What happened'), ...events.map(e => dom('article', { className: 'up' }, dom('small', {}, [dateTimeLabel(e.at), typeof e.request === 'string' ? e.request : ''].filter(Boolean).join(' · ')), dom('p', {}, String(e.text ?? ''))))] : []);
+        ev.hidden = !events.length;
+    };
     refreshers.set('updates', () => {
         t();
         r();
+        showEvents();
     });
     t();
     r();
-    return dom('div', { className: 'bk' }, dom('header', {}, dom('h1', {}, 'Updates'), dom('p', { className: 'lead' }, 'The Tracker has its own page now: ', dom('a', { href: TRACKER_URL, target: '_blank', rel: 'noopener' }, 'open the Tracker'), '.'), e), n, dom('section', {}, dom('h2', {}, 'This page'), dom('article', { className: 'up' }, dom('small', {}, '24 Dec 2026'), dom('h3', {}, 'The page is now the backend for the site'), dom('p', {}, 'It shows a working copy of the site. Point at anything, collect the changes, send them to Claude, and approve what looks right. Then GO LIVE sends the approved ones to the site. Locked templates, the video check and Claude edit moved in beside it.')), ...PAGE_UPDATES.map(([e, t, n]) => dom('article', { className: 'up' }, dom('small', {}, e), dom('h3', {}, t), dom('p', {}, n)))), dom('section', {}, dom('h2', {}, `What customers read in version ${VERSION}`), dom('ul', {}, ...WHATS_NEW.map(e => dom('li', {}, e)))));
+    showEvents();
+    return dom('div', { className: 'bk' }, dom('header', {}, dom('h1', {}, 'Updates'), dom('p', { className: 'lead' }, 'The Tracker has its own page now: ', dom('a', { href: TRACKER_URL, target: '_blank', rel: 'noopener' }, 'open the Tracker'), '.'), e), ev, n, dom('section', {}, dom('h2', {}, 'This page'), dom('article', { className: 'up' }, dom('small', {}, '24 Dec 2026'), dom('h3', {}, 'The page is now the backend for the site'), dom('p', {}, 'It shows a working copy of the site. Point at anything, collect the changes, send them to Claude, and approve what looks right. Then GO LIVE sends the approved ones to the site. Locked templates, the video check and Claude edit moved in beside it.')), ...PAGE_UPDATES.map(([e, t, n]) => dom('article', { className: 'up' }, dom('small', {}, e), dom('h3', {}, t), dom('p', {}, n)))), dom('section', {}, dom('h2', {}, `What customers read in version ${VERSION}`), dom('ul', {}, ...WHATS_NEW.map(e => dom('li', {}, e)))));
 }
 function showTab(e) {
     tabId = e;
@@ -647,6 +664,7 @@ export function initPanels(info) {
         goLiveTab.textContent = e ? `Go live (${e})` : 'Go live';
         showStatus();
     });
+    watchRequests(() => built.has('live') && refreshers.get('live')?.());
     for (let e of ['keydown', 'keyup', 'keypress'])
         backEl.addEventListener(e, e => e.stopPropagation());
     const t = async (e) => await window.claude?.use?.(e).catch(() => null) ?? null;
@@ -670,6 +688,7 @@ export function initPanels(info) {
         n('check');
         const t = () => { };
         db.collection('templates').onSnapshot(e => {
+            templatesLoaded ||= !e.metadata?.fromCache;
             dbTemplates = e.docs.map(e => ({ ...e.data(), id: e.id }));
             n('templates');
             if (built.has('edit') && !backEl.contains(document.activeElement)) {
@@ -684,6 +703,10 @@ export function initPanels(info) {
         db.collection('releases').onSnapshot(e => {
             releases = e.docs.map(e => ({ items: [], askedAt: '', ...e.data(), id: e.id }));
             n('live');
+        }, t);
+        db.collection('events').orderBy('at', 'desc').limit(200).onSnapshot(e => {
+            events = e.docs.map(e => e.data());
+            n('updates');
         }, t);
         db.collection('changes').onSnapshot(e => {
             changes = e.docs.map(e => ({ ...e.data(), id: e.id })).sort((e, t) => String(t.approvedAt ?? t.at).localeCompare(String(e.approvedAt ?? e.at)) || e.id.localeCompare(t.id));

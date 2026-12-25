@@ -15,7 +15,7 @@ import { ownInfo } from './status';
 const facts = fetch('mirror.json').then((r) => (r.ok ? r.json() : null)).catch(() => null).then((raw) => ownInfo(raw, VERSION, import.meta.url));
 
 const panels = Promise.all([facts, loadCfg()])
-  .then(([info]) => Promise.all([import('./notes.js'), import('./panels.js')]).then(([notes, tabs]) => { notes.initNotes(VERSION); tabs.initPanels(info); }))
+  .then(([info]) => Promise.all([import('./notes.js'), import('./panels.js')]).then(([notes, tabs]) => { notes.initNotes(VERSION, info.commit); tabs.initPanels(info); }))
   .catch((e) => console.warn('backend panels:', e));
 
 let shown = false;

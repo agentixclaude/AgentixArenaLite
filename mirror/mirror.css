@@ -223,6 +223,21 @@ body {
 .mirp article textarea {
   margin-top:8px;
 }
+.mirp .rq {
+  background:#151a1f;
+  border:1px solid #2b3238;
+  border-radius:10px;
+  margin:10px 0;
+  padding:12px 14px;
+}
+.mirp .rq a {
+  color:#dbff4f;
+}
+.mirp details {
+  border-top:1px solid #2b3238;
+  color:#a4abb5;
+  padding:14px 0;
+}
 .mirp .h {
   overflow-wrap:anywhere;
   align-items:flex-start;
@@ -1097,6 +1112,11 @@ body {
   grid-template-columns:24px 1fr;
   gap:12px;
   display:grid;
+}
+.bk .pick .in {
+  color:#dbff4f;
+  width:20px;
+  text-align:center;
 }
 .bk .pick input {
   accent-color:#dbff4f;

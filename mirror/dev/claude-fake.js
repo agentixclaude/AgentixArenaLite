@@ -10,7 +10,9 @@
   for (const [col, docs] of Object.entries(seed.db || {})) for (const d of docs) store.set(`${col}/${d.id}`, copy(d.data));
 
   const parent = (path) => path.slice(0, path.lastIndexOf('/'));
-  const docSnap = (path) => ({ id: path.split('/').pop(), exists: store.has(path), data: () => copy(store.get(path)), metadata: { fromCache: false } });
+  // as on the real platform, what a read hands out is frozen: page code that changes it in place fails here too
+  const frozen = (v) => { if (v && typeof v === 'object') { Object.values(v).forEach(frozen); Object.freeze(v); } return v; };
+  const docSnap = (path) => ({ id: path.split('/').pop(), exists: store.has(path), data: () => frozen(copy(store.get(path))), metadata: { fromCache: false } });
   const list = (col, order, cap) => {
     let docs = [...store.keys()].filter((k) => parent(k) === col).sort().map(docSnap);
     if (order) {
@@ -55,6 +57,8 @@
     mcp: {
       callTool: async (server, tool, args) => {
         rec('task', { server, tool, args });
+        // seed.failTools names tools that fail here, to try the page when a task cannot be started
+        if ((seed.failTools ?? []).includes(tool)) throw Object.assign(new Error('tool failed'), { code: 'tool_error' });
         return { payload: tool === 'list_deployments' ? (seed.deploy ?? { deployments: [] }) : {} };
       },
     },
