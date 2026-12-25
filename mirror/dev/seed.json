@@ -12,6 +12,6 @@
     "releases": [],
     "notes": []
   },
-  "deploy": { "deployments": [{ "state": "READY", "created": 1798117867459, "meta": { "githubCommitMessage": "v0.29.0: demo release" } }] },
+  "deploy": { "deployments": [{ "state": "READY", "created": 1798117867459, "meta": { "githubCommitSha": "df65fb3a1bcc186e0585057d2366846b2478c3f1", "githubCommitMessage": "v0.29.0: demo release" } }] },
   "answer": { "name": "Demo", "end": 10, "scenes": [{ "start": 0, "on": "face" }, { "start": 4, "on": "page", "graphic": { "kind": "text", "words": [{ "text": "Hello", "at": 4.2 }] } }, { "start": 7, "on": "face" }], "sounds": [], "quiet": [] }
 }

@@ -1,6 +1,7 @@
 {
   "vercel": { "projectId": "prj_xxxxxxxxxxxxxxxx", "slug": "your-team" },
   "trackerUrl": "https://claude.ai/artifact/xxxxxxxxxxxxxxxx",
+  "testEditorUrl": "https://your-private-test-copy.example",
   "editTrigger": "trig_xxxxxxxxxxxxxxxx",
   "qcTrigger": "trig_xxxxxxxxxxxxxxxx",
   "prompts": {

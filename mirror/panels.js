@@ -6,7 +6,8 @@ import { readPlan } from '../src/lib/director';
 import siteStyles from '../public/looks/classic/old-styles.json';
 import checkCss from './check.css?inline';
 import { cfg, claudeText } from './config';
-import { addNote, approvedNotes, markReleased, openMakeChanges, reopenNote, sendToClaude, setBackendTab, unapprovedCount, watchNotes } from './notes.js';
+import { readDeploys, statusOf } from './status';
+import { addNote, approvedNotes, markReleased, openMakeChanges, reopenNote, sendToClaude, setBackendTab, setStatus, unapprovedCount, watchNotes } from './notes.js';
 import { createCheckApp } from './check.js';
 
 const SITE_STYLES = siteStyles;
@@ -14,7 +15,7 @@ const PAGE_UPDATES = cfg.updates;
 const CHECK_CSS = checkCss;
 const TABS = [['mirror', 'Mirror'], ['templates', 'Templates in'], ['check', 'Video check'], ['edit', 'Claude edit'], ['updates', 'Updates']];
 const LIVE_URL = 'https://agentix-arena-lite.vercel.app';
-const VERCEL_QUERY = cfg.vercel && { ...cfg.vercel, target: 'production', limit: 1 };
+const VERCEL_QUERY = cfg.vercel && { ...cfg.vercel, target: 'production', limit: 5 };
 const TRACKER_URL = cfg.trackerUrl;
 const TRACKER_MOVED_AT = '2026-12-24T00:00:00Z';
 const EDIT_TRIGGER = cfg.editTrigger;
@@ -56,7 +57,8 @@ let jobs = {};
 let strayCards = 0;
 let changes = [];
 let releases = [];
-let liveDeploy = null;
+let deploys = null; // the site's production releases as Vercel reports them, newest first; null until asked
+let mirrorInfo = { version: VERSION, commit: '', live: false, builtAt: '' };
 let goLiveTab;
 const built = new Map;
 const refreshers = new Map;
@@ -444,20 +446,22 @@ const goLiveMessage = (e, t) => {
     }
     return n;
 };
+// What this page is, compared with the live site. The bar says it in short on the Mirror tab, the Go live tab in full.
+const pageStatus = () => statusOf(mirrorInfo, deploys, unapprovedCount() + approvedNotes().length, dateTimeLabel);
+function showStatus() {
+    const e = pageStatus();
+    setStatus(e.bar, e.behind);
+    if (built.has('live')) {
+        refreshers.get('live')?.();
+    }
+}
 async function readLiveDeploy() {
     try {
-        if (!VERCEL_QUERY)
+        if (!VERCEL_QUERY || !mcp)
             return;
         const e = await mcp.callTool('Vercel', 'list_deployments', VERCEL_QUERY, { cache: false });
-        const t = typeof e.payload == 'string' ? JSON.parse(e.payload) : e.payload;
-        const n = (t?.result ?? t)?.deployments;
-        const r = (Array.isArray(n) ? n : n?.deployments)?.[0];
-        if (!r)
-            return;
-        liveDeploy = { version: /^v(\d+\.\d+\.\d+)/.exec(r.meta?.githubCommitMessage ?? '')?.[1] ?? '', state: String(r.state ?? ''), at: Number(r.created) };
-        if (built.has('live')) {
-            refreshers.get('live')?.();
-        }
+        deploys = readDeploys(e.payload);
+        showStatus();
     }
     catch { }
 }
@@ -473,6 +477,7 @@ function goLivePanel() {
     const s = dom('section');
     const c = dom('p', { className: 'm' });
     const l = dom('div');
+    const statusEl = dom('dl', { className: 'st' });
     c.setAttribute('role', 'status');
     const u = () => approvedNotes().filter(t => !e.has(t.id));
     const d = async () => {
@@ -515,10 +520,9 @@ function goLivePanel() {
     };
     const f = [['You pressed GO LIVE', ['asked', 'testing', 'pushing', 'publishing', 'live']], ['Tests passed', ['pushing', 'publishing', 'live']], ['Pushed to GitHub', ['publishing', 'live']], ['Live on Vercel', ['live']]];
     const p = () => {
-        const h = releases.filter(e => e.state === 'live').sort((e, t) => String(t.liveAt).localeCompare(String(e.liveAt)))[0];
         const g = releaseUnderWay();
-        const _ = liveDeploy?.version || h?.version;
-        i.replaceChildren(_ ? `Customers have version ${_}${liveDeploy ? `, since ${dateTimeLabel(liveDeploy.at)}` : h?.liveAt ? `, since ${dateTimeLabel(h.liveAt)}` : ''}. ` : '', liveDeploy && liveDeploy.state !== 'READY' ? `Vercel: ${liveDeploy.state.toLowerCase()}. ` : '', dom('a', { href: LIVE_URL, target: '_blank', rel: 'noopener' }, 'Open the live site'));
+        statusEl.replaceChildren(...pageStatus().rows.map(([e, t]) => dom('div', {}, dom('dt', {}, e), dom('dd', {}, t))));
+        i.replaceChildren(dom('a', { href: LIVE_URL, target: '_blank', rel: 'noopener' }, 'Open the live site'), .../^https:\/\//.test(cfg.testEditorUrl) ? [' · ', dom('a', { href: cfg.testEditorUrl, target: '_blank', rel: 'noopener' }, 'Open the test editor')] : []);
         a.replaceChildren(...g ? [dom('h2', {}, `On its way${g.version ? `: ${g.version}` : ''}`), dom('ol', { className: 'steps' }, ...f.map(([e, t]) => dom('li', { className: t.includes(g.state) ? 'ok' : '' }, t.includes(g.state) ? '✓ ' : '', e))), dom('p', {}, g.items.map(e => e.name).join(', ')), g.note ? dom('p', { className: 'm' }, g.note) : ''] : []);
         a.hidden = !g;
         if (r && !n && !g && releases.length) {
@@ -577,7 +581,7 @@ function goLivePanel() {
     if (mcp) {
         readLiveDeploy();
     }
-    return dom('div', { className: 'bk' }, dom('header', {}, dom('h1', {}, 'Go live'), i), a, o, l, c, s);
+    return dom('div', { className: 'bk' }, dom('header', {}, dom('h1', {}, 'Go live'), statusEl, i), a, o, l, c, s);
 }
 function updatesPanel() {
     const e = dom('p', { className: 'm' });
@@ -620,7 +624,10 @@ function showTab(e) {
         backEl.scrollTop = 0;
     }
 }
-export function initPanels() {
+export function initPanels(info) {
+    if (info) {
+        mirrorInfo = info;
+    }
     tabsEl = dom('nav', { id: 'mir-tabs' }, ...TABS.map(([e, t]) => {
         const n = btn(t, () => showTab(e));
         n.dataset.t = e;
@@ -638,9 +645,7 @@ export function initPanels() {
     watchNotes(() => {
         const e = approvedNotes().length;
         goLiveTab.textContent = e ? `Go live (${e})` : 'Go live';
-        if (built.has('live')) {
-            refreshers.get('live')?.();
-        }
+        showStatus();
     });
     for (let e of ['keydown', 'keyup', 'keypress'])
         backEl.addEventListener(e, e => e.stopPropagation());
@@ -652,9 +657,7 @@ export function initPanels() {
     });
     t('mcp').then(e => {
         mcp = e;
-        if (tabId === 'live') {
-            readLiveDeploy();
-        }
+        readLiveDeploy(); // at once, so the bar can say whether this page is behind the live site
     });
     t('downloads').then(e => {
         downloads = e;
