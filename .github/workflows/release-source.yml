@@ -1,13 +1,13 @@
 # Only the work branch may be merged into main, so a change request's own branch cannot reach the live site by mistake.
-# The main ruleset requires this check ("Release source").
+# It is meant to be a required check in the main ruleset ("Release source").
 #
-# It runs on pull_request_target, which takes this file from main and not from the branch being merged: a pull request
-# cannot switch its own check off by editing this file. That is also why it must never run that branch's code: no
-# checkout, no action, no rights. It guards against a mistake. It is not proof against someone who sets out to get
-# round it, and a release still needs the owner's yes.
+# It is a guard against a mistake, not a lock. GitHub runs a pull request's own copy of this file, so a branch that
+# changes it can make it pass. The trigger that would prevent that, pull_request_target, is blocked by GitHub on public
+# repositories, and it was not worth switching that protection off. A release still needs the owner's yes.
+# The job checks nothing out, uses no action and has no rights.
 name: Release source
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, edited] # edited: a pull request that is pointed at main later
 permissions: {}
