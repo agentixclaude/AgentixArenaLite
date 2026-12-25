@@ -3,7 +3,7 @@
 const APP = ['src', 'public', 'index.html', 'package-lock.json'];
 
 export function liveCommit(run: (args: string[]) => string): { commit: string; live: boolean } {
-  const short = (ref: string) => run(['rev-parse', '--short', ref]);
+  const short = (ref: string) => run(['rev-parse', ref]).slice(0, 7); // seven characters, as Vercel and the site show it
   const tree = (ref: string) => APP.map((p) => run(['rev-parse', `${ref}:${p}`])).join(' ');
   try {
     if (run(['status', '--porcelain', '--', ...APP]) !== '') return { commit: short('HEAD') + '+', live: false };

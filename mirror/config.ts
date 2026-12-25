@@ -9,6 +9,8 @@ export interface Cfg {
   /** The site's Vercel project, to read which version customers have. */
   vercel: { projectId: string; slug: string } | null;
   trackerUrl: string;
+  /** The private test copy of the site, where everything the mirror cannot run can be tried. */
+  testEditorUrl: string;
   /** The cloud tasks started by "Start the edit" and by Video check. */
   editTrigger: string;
   qcTrigger: string;
@@ -28,6 +30,7 @@ export function readCfg(raw: unknown): Cfg {
   return {
     vercel: str(v.projectId) && str(v.slug) ? { projectId: str(v.projectId), slug: str(v.slug) } : null,
     trackerUrl: str(r.trackerUrl),
+    testEditorUrl: str(r.testEditorUrl),
     editTrigger: str(r.editTrigger),
     qcTrigger: str(r.qcTrigger),
     prompts: Object.fromEntries(PROMPTS.map((k) => [k, str(p[k])])) as unknown as Prompts,

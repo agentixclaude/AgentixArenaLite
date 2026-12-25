@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readCfg, fill, textFor } from '../mirror/config.ts';
 
 const NO_PROMPTS = { planSchema: '', plan: '', planMatch: '', planExtra: '', planRetry: '', qcCaptions: '', qcScript: '', qcFrames: '' };
-const EMPTY = { vercel: null, trackerUrl: '', editTrigger: '', qcTrigger: '', prompts: NO_PROMPTS, updates: [] };
+const EMPTY = { vercel: null, trackerUrl: '', testEditorUrl: '', editTrigger: '', qcTrigger: '', prompts: NO_PROMPTS, updates: [] };
 
 test('readCfg: nothing, or something that is not a settings file, still gives every field', () => {
   for (const raw of [undefined, null, 'x', 42, [], { prompts: 'no', updates: 'no', vercel: 'no' }]) assert.deepEqual(readCfg(raw), EMPTY);
@@ -19,6 +19,8 @@ test('readCfg: keeps what is well formed and drops what is not', () => {
   assert.equal(c.editTrigger, 'trig_a');
   assert.equal(c.qcTrigger, '');
   assert.equal(c.trackerUrl, 'https://example.test/tracker');
+  assert.equal(readCfg({ testEditorUrl: 'https://example.test/editor' }).testEditorUrl, 'https://example.test/editor');
+  assert.equal(readCfg({ testEditorUrl: 5 }).testEditorUrl, '');
   assert.deepEqual(c.vercel, { projectId: 'prj_x', slug: 'team-x' });
   assert.deepEqual(c.prompts, { ...NO_PROMPTS, plan: 'P {{words}}' });
   assert.deepEqual(c.updates, [['1 Jan 2026', 'Title', 'Text']]);

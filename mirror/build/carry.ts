@@ -1,6 +1,8 @@
 // What a publish has to carry over from the live backend page. The lock command writes approved templates into the
 // page file itself, one line each under "const LOCKED_TEMPLATES = [". A new build starts with that list empty, so the
 // lines of the live page are put into it. Losing them would lose approved templates.
+import { readInfo, obj, str, type MirrorInfo } from '../status.ts';
+
 const START = 'const LOCKED_TEMPLATES = [\n';
 
 function block(html: string): { from: number; to: number } {
@@ -29,25 +31,83 @@ export function withLocked(html: string, lines: string): string {
   return html.slice(0, from) + onlyTemplates(lines) + html.slice(to);
 }
 
-// The page keeps its data between publishes (media, previews, looks, demo, sample, brand, cfg). Only code is replaced.
+/** The page's index.html as saved to disk, and the sha256 of its bytes. */
+export interface Saved { html: string; sum: string }
+
+/**
+ * The template lines to carry over, from the saved page file. The file has to be the page's own: its sum must be the one
+ * the page's file list gives for index.html (16 characters of it or more). A build's own index.html, or a copy saved
+ * before a template was locked, would pass for an empty or a shorter list, and those templates would be gone.
+ */
+export function carried(saved: Saved, indexSum: string, allowNone = false): string {
+  if (!/^[0-9a-f]{16,64}$/.test(indexSum) || !saved.sum.startsWith(indexSum)) throw new Error(`The saved index.html is not the page's file: its sha256 is ${saved.sum}, and the page's file list was said to give "${indexSum}". Save index.html again, and take the sum from the file list read with it.`);
+  const lines = lockedLines(saved.html);
+  if (!allowNone && !lines.includes('"id":"TPL_')) throw new Error('The saved index.html holds no locked templates. Publishing it would remove every template locked on the page. If the page really has none, run again with --no-templates.');
+  return lines;
+}
+
+// What a publish sends is decided by content: a file goes up only when the page lacks it or holds other bytes.
+// Files that only the page has (the locked templates' previews, the sample video, its private settings) are never
+// removed, and the private settings are never sent over the ones the page already has.
 // shortcut: the 27 MB speech model runtime (.wasm) is not sent. Captions cannot run in the page anyway, because it may
 // not download the speech model. Send it if the page platform ever allows that.
-const skip = (f: string) => f.endsWith('.wasm');
+const skip = (path: string) => path.endsWith('.wasm');
+const CFG = 'cfg/arena.json';
 
-export function manifest(built: string[], live: string[]): { add: string[]; remove: string[]; skipped: string[] } {
-  const have = new Set(live), made = new Set(built);
+/** One file and the sha256 of its bytes, as the page's file list gives it. An empty sum means "not known". */
+export interface FileSum { path: string; sha256: string }
+
+export interface Plan { mode: 'patch'; baseVersion: string; add: string[]; remove: string[]; skipped: string[]; same: number }
+
+const UNTOLD = 'Nothing says which files the page holds. Pass --file-list <the page\'s file list, as the Artifact tool gives it>.';
+
+/**
+ * What the page holds: the Artifact tool's own file list when one is given, else what the page's mirror.json listed at
+ * the last sync. It is never guessed. A sync that takes the page for empty would send the private settings over the
+ * page's own. `page` is undefined when no mirror.json was read, and a page that has one is not synced without it.
+ */
+export function liveFiles(listed: unknown, page: unknown): FileSum[] {
+  if (listed !== undefined) {
+    const rows: unknown = Array.isArray(listed) ? listed : obj(listed).files;
+    const out = (Array.isArray(rows) ? rows : []).map((r): FileSum => (typeof r === 'string' ? { path: r, sha256: '' } : { path: str(obj(r).path), sha256: str(obj(r).sha256) }));
+    if (!out.length || out.some((f) => !f.path)) throw new Error('The file list names no files, or is not in the shape the Artifact tool gives: { "files": [{ "path", "sha256" }] }.');
+    if (page === undefined && out.some((f) => f.path === 'mirror.json')) throw new Error('The page has a mirror.json. Pass it with --page-info, so that a preview on the page is noticed.');
+    return out;
+  }
+  const files = Object.entries(obj(obj(page).files));
+  if (!files.length) throw new Error(UNTOLD);
+  return [...files.map(([path, sha256]) => ({ path, sha256: str(sha256) })), ...(obj(page).cfg === true ? [{ path: CFG, sha256: '' }] : [])];
+}
+
+/** What to send for one publish. It is tied to the version the saved live page came with, so a page that changed since is refused. */
+export function publishPlan(built: FileSum[], live: FileSum[], baseVersion: string): Plan {
+  if (!baseVersion) throw new Error('Give the version id that came with the saved index.html. Publishing over any other version could overwrite a template locked since.');
+  if (!live.length) throw new Error(UNTOLD);
+  const have = new Map(live.map((f) => [f.path, f.sha256])), made = new Set(built.map((f) => f.path));
+  if (!have.has(CFG) && !made.has(CFG)) throw new Error(`The page's file list shows no ${CFG}, and this build brings none. Without it the page loses its task ids and its texts for Claude. If the list is complete, run again with --cfg <file>.`);
+  const ours = built.filter((f) => !skip(f.path) && !(f.path === CFG && have.has(CFG)));
+  const changed = (f: FileSum) => !f.sha256 || have.get(f.path) !== f.sha256;
   return {
-    add: ['index.html', ...built.filter((f) => f !== 'index.html' && !have.has(f) && !skip(f))],
-    remove: live.filter((f) => f.startsWith('assets/') && !made.has(f)),
-    skipped: built.filter(skip),
+    mode: 'patch',
+    baseVersion,
+    add: ours.filter(changed).map((f) => f.path),
+    remove: live.filter((f) => f.path.startsWith('assets/') && !made.has(f.path)).map((f) => f.path),
+    skipped: built.filter((f) => skip(f.path)).map((f) => f.path),
+    same: ours.filter((f) => !changed(f)).length,
   };
 }
 
-const CFG = 'cfg/arena.json';
+export type Decision = 'publish' | 'up-to-date' | 'preview-showing' | 'not-a-live-build';
 
-/** What to send for one publish. It is tied to the version the saved live page came with, so a page that changed since is refused. */
-export function publishPlan(built: string[], live: string[], baseVersion: string): { mode: 'patch'; baseVersion: string; add: string[]; remove: string[]; skipped: string[] } {
-  if (!baseVersion) throw new Error('Give the version id that came with the saved index.html. Publishing over any other version could overwrite a template locked since.');
-  if (!live.includes(CFG) && !built.includes(CFG)) throw new Error(`The live page has no ${CFG}, and this build brings none. Without it the page loses its task ids and its texts for Claude. Run again with --cfg <file>.`);
-  return { mode: 'patch', baseVersion, ...manifest(built, live) };
+/**
+ * Should a sync publish? page is the page's own mirror.json as read (anything else means: no facts yet).
+ * A sync only ever publishes the live app, and leaves a preview alone unless the person running it says otherwise.
+ */
+export function syncDecision(page: unknown, build: MirrorInfo, plan: { add: string[]; remove: string[] }, replacePreview = false): Decision {
+  const shown = readInfo(page, '');
+  if (!build.live) return 'not-a-live-build';
+  if (shown.commit && !shown.live && !replacePreview) return 'preview-showing';
+  // mirror.json carries the build time, so it differs on every build: by itself it is no reason to publish.
+  const changed = plan.add.some((path) => path !== 'mirror.json') || plan.remove.length > 0;
+  return shown.commit === build.commit && shown.live && !changed ? 'up-to-date' : 'publish';
 }

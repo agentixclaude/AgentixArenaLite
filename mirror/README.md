@@ -1,57 +1,106 @@
 # The backend page
 
 The backend page is a private Claude Artifact: a working copy of the site (the mirror) with management panels around it.
-This folder builds it from the same code as the site, so it can be rebuilt at the live version after every release.
+This folder builds it from the same code as the site, so it can be brought in step with the live site after every release.
 
 ## What is in the page
 
 | Part | Files | What it does |
 | --- | --- | --- |
 | The app | `src/`, unchanged | `vite.mirror.config.ts` builds it with public paths made relative, because the page has no site root. |
-| The adapter | `shim.ts`, `route.ts` | Answers the app's server calls inside the page: sign-in always succeeds, the B-roll library is the twenty demo clips, and template previews come from packed files under `media/`. |
+| The adapter | `shim.ts`, `route.ts`, `packname.ts` | Answers the app's server calls inside the page: sign-in always succeeds, the B-roll library is the twenty demo clips, and template previews come from packed files under `media/`. |
 | The sample | `sample.ts` | Saves one ready project through the app's own store, so the mirror never opens empty. |
 | The panels | `notes.js`, `panels.js`, `check.js`, `check.css`, `mirror.css` | Point at something and Make changes; Templates in, Claude edit, Updates and Go live; Video check. |
+| The status | `status.ts` | Says whether the page is the live mirror, a preview, or behind the live site. |
 | Private values | `config.ts` | Reads `cfg/arena.json`, a file that exists only in the page. `cfg.example.json` shows its shape. |
+| Data files | `scripts/mirror-data.mjs` | Remakes the packed previews, the looks lists, the demo cast and clips and the emblem from `public/`. |
 
 ## Commands
 
 ```bash
-npm run build:mirror   # writes dist-mirror/
+npm run build:mirror   # writes dist-mirror/: the code, the data files and mirror.json
 npm run mirror:dev     # local preview on http://localhost:4175
 npm test               # includes tests/mirror-*.test.ts
 ```
 
-The local preview serves `dist-mirror/` over a copy of the page's data files in `mirror/.cache/page/` (not in git) and
-stands in for the page platform with `dev/claude-fake.js`. It applies the platform's limits: no other sites inside the
-page and no outside connections.
+The local preview serves `dist-mirror/` and stands in for the page platform with `dev/claude-fake.js`. It applies the
+platform's limits: no other sites inside the page and no outside connections. Files that only the page has (`sample/`,
+`prev/`, `cfg/arena.json`) are read from `mirror/.cache/page/`, which is not in git.
 
-## Publishing
+## How the page knows whether it is in step
 
-Claude publishes with its Artifact tools, and only after the user says yes.
+Every mirror build writes `mirror.json`: the app version, the commit, whether the app in it is the one on `origin/main`
+(`live`), and when it was built. `scripts/mirror-pack.mjs` adds the list of the build's files to it. The page believes
+these facts only when they are for its own version and list the code file it is running.
 
-1. Run `git fetch origin`, then build from a tree whose app is the same as `origin/main`. The bar then names the live
-   commit. A build from any other tree names its own commit.
-2. Save the live page: its `index.html` as a file, byte for byte (read it with the file tool that saves to disk, not
-   as text on screen), the version id that came with that file, and the list of the page's file paths as a JSON array.
-3. Run `node scripts/mirror-pack.mjs <index.html> <file list> <version id>`. It carries the locked template lines into
-   `dist-mirror/index.html` and prints the publish plan. It refuses a list that holds anything but whole template
-   lines, and a page that would be left without `cfg/arena.json`. For a page that has no `cfg/arena.json` yet, add
-   `--cfg <file with the private values>`, once.
-4. Publish exactly what the plan lists: send `add`, remove `remove`, in **patch mode**, with the plan's `baseVersion`
-   as the base version. Never use replace mode: it deletes every file that is not named, which would remove the media,
-   the previews and the private values. If the publish is refused because the page changed, start again from step 2.
-   Using a newer version id instead would overwrite a template that was locked in between.
-5. Check the page: the bar shows the version and commit, every panel opens, the template count and the database counts
-   are what they were. Keep the `index.html` saved in step 2 until this check has passed.
+When the page opens, it asks the owner's Vercel connector for the newest production releases and compares. The bar then
+reads one of:
 
-Never touched by a publish: the page database, and the page's own `media/`, `prev/`, `looks/`, `demo/`, `sample/`,
-`brand/` and `cfg/` files.
+- `Live mirror · v0.29.0 · df65fb3 · synced 25 Dec, 2:27 pm`
+- `Behind the live site · this mirror v0.29.0 · live v0.29.1`
+- `Preview, not live · v0.30.0 · 9f8e7d6`
+- `Mirror · v0.29.0 · df65fb3 · live site not checked` (the connector did not answer)
+- `Mirror · v0.29.0` (the page has no facts it can believe: none yet, or facts about other code than it runs)
+
+The Go live tab shows the same facts as a table. Nothing writes a status anywhere, so the page tells the truth even when
+a sync was missed.
+
+## Sync after a release
+
+The Claude Code run that put a release live does this as its last step. It can also be done whenever the owner asks.
+It is never left to an unattended task: the publish tool says Claude reads a file before publishing it, unless Claude
+wrote it, and a cloud task that built these files without having read their source published only the small ones
+(proof run, 25 Dec 2026).
+
+1. Run `git fetch origin`. Work in a clean checkout of `origin/main` (a worktree of its own, not the folder the owner
+   works in).
+2. Run `node scripts/site-version.mjs $(git rev-parse origin/main)`. It waits until the live site reports that commit.
+   If it gives up, stop: the release is not out.
+3. Read the page with the Artifact tools, and note what they return:
+   - the page's version id, and its file list with a sha256 for each file;
+   - `index.html`, and `mirror.json` if the list has one, saved to a folder outside this checkout by the tool that
+     writes files to disk. Never copy their text by hand, and never use a copy saved at an earlier time.
+
+   Count the locked templates: `grep -c '"id":"TPL_' <index.html>`. Then check that the page's version id is still the
+   one you noted. If it changed, read everything again.
+4. Read what changed in the source since the page's commit (`commit` in its `mirror.json`):
+   `git log --oneline <page commit>..origin/main`, then the diff of `src/`, `mirror/` and the looks lists. The built
+   files are made in this run from exactly this source, and this reading is what lets you publish them.
+5. Run `npm ci` if needed, then `npm run build:mirror`, then
+
+   ```bash
+   node scripts/mirror-pack.mjs <index.html> <version id> --index-sha <the list's sha256 for index.html> --page-info <mirror.json>
+   ```
+
+   For a page without a `mirror.json`, leave `--page-info` out and pass `--file-list <file>`: the page's file list,
+   written to a file as `{ "files": [{ "path", "sha256" }] }`. Pass `--file-list` as well whenever the page's bar reads
+   only `Mirror · v…`, because its facts and its files then disagree. If the helper refuses, do what its message says.
+   Never get past a refusal by changing what you give it.
+6. Do what the decision says:
+   - `up-to-date`: stop. The page already shows this commit.
+   - `preview-showing`: stop and tell the owner. A preview is replaced only when they say so (`--replace-preview`).
+   - `not-a-live-build`: stop. This checkout is not `origin/main`.
+   - `publish`: check that `lockedTemplates` is the count from step 3. Then publish exactly the plan in **one call**:
+     every `add` file from `dist-mirror/` and every `remove` file, in **patch mode**, with the plan's `baseVersion` as
+     the base version. Send all of the `add` files or none. If you will not publish one of them, publish nothing and
+     tell the owner: a page that got only some of them would describe code it does not run. Never use replace mode:
+     it deletes every file that is not named, which would remove the previews, the sample and the private values. If
+     the publish is refused because the page changed, start again from step 3. Using a newer version id instead
+     would overwrite a template that was locked in between.
+7. Check, with the page's file list read again: every `add` file is there with the sum the plan gives under `sums`,
+   and no `remove` file is left. Save `index.html` from the page again and count its templates: the count must be the
+   one from step 3. Keep the `index.html` saved in step 3 until both hold. If one does not, the sync is not done: tell
+   the owner what differs, and start again from step 3 with `--file-list`.
+
+A sync never writes to the page database. It never removes a file outside `assets/`, and it never sends
+`cfg/arena.json` over the one the page has. `--cfg <file>` is only for a page whose file list shows no
+`cfg/arena.json`.
 
 ## What stays out of this repository
 
 This repository is public. Task ids, the texts Claude is given, the page's update history and client names are not in
 it. They are in the page's `cfg/arena.json`. Without that file the page still opens, and each button says what is
-missing or falls back to its Copy path.
+missing or falls back to its Copy path. The sample video and the locked templates' previews are also only in the page.
 
 ## Where the panels' code came from
 
@@ -66,7 +115,7 @@ check's readable ancestor is in the old hub page.
 
 - Captions, speaker cut-out, Drive folders, stock search and Claude edit do not run in the page, because the platform
   blocks outside connections. They answer "Check it on the test site."
-- The packed previews under `media/` and the relative paths inside the page's `looks/classic/old-styles.json` were made
-  by hand in December 2026. When a classic look is added to `public/looks`, they have to be made again. Nothing does
-  that yet.
+- After a rollback on Vercel the bar still names the newest release as the live one.
+- The sample video is saved once per browser and is not remade after an app update.
 - The 27 MB speech runtime (`.wasm`) is not sent to the page.
+- A file changed on the page by hand is not noticed by a sync, which compares against the list in `mirror.json`.

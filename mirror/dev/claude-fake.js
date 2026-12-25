@@ -64,5 +64,6 @@
     },
     downloads: { save: async ({ filename }) => { rec('download', { filename }); } },
   };
-  window.claude = { use: async (name) => caps[name] ?? null };
+  // seed.without names capabilities this viewer does not have, to try the page without them
+  window.claude = { use: async (name) => ((seed.without ?? []).includes(name) ? null : caps[name] ?? null) };
 })();

@@ -23,7 +23,8 @@ const git = (answers: Record<string, string>) => (args: string[]) => {
   if (!(k in answers)) throw new Error('git ' + k);
   return answers[k];
 };
-const heads = { 'rev-parse --short origin/main': 'df65fb3', 'rev-parse --short HEAD': 'abc1234' };
+// git answers with the full id; a commit is always shown as its first seven characters, as Vercel shows it
+const heads = { 'rev-parse origin/main': 'df65fb3a1bcc186e0585057d2366846b2478c3f1', 'rev-parse HEAD': 'abc1234def5678900000000000000000000000000' };
 
 test('liveCommit: the same app as main is labelled with the live commit', () => {
   assert.deepEqual(liveCommit(git({ ...trees('origin/main', 't'), ...trees('HEAD', 't'), [STATUS]: '', ...heads })), { commit: 'df65fb3', live: true });
@@ -38,6 +39,6 @@ test('liveCommit: unsaved app changes are never called live', () => {
 });
 
 test('liveCommit: without a main branch, or without git, there is still a label', () => {
-  assert.deepEqual(liveCommit(git({ ...trees('HEAD', 't'), [STATUS]: '', 'rev-parse --short HEAD': 'abc1234' })), { commit: 'abc1234', live: false });
+  assert.deepEqual(liveCommit(git({ ...trees('HEAD', 't'), [STATUS]: '', 'rev-parse HEAD': heads['rev-parse HEAD'] })), { commit: 'abc1234', live: false });
   assert.deepEqual(liveCommit(() => { throw new Error('no git'); }), { commit: 'unknown', live: false });
 });

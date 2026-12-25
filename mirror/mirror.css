@@ -1136,3 +1136,25 @@ body {
 .bk section[hidden] {
   display:none;
 }
+#mir .who.late {
+  color:#dbff4f;
+  background:#090b0e;
+  border-radius:999px;
+  padding:2px 12px;
+}
+.bk .st {
+  display:grid;
+  grid-template-columns:max-content 1fr;
+  gap:6px 20px;
+  max-width:62ch;
+  margin:14px 0 12px;
+}
+.bk .st div {
+  display:contents;
+}
+.bk .st dt {
+  color:#a4abb5;
+}
+.bk .st dd {
+  margin:0;
+}

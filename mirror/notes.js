@@ -73,6 +73,14 @@ export const watchNotes = e => {
     notesWatcher = e;
     e();
 };
+/** The bar's words about this page: the live mirror, a preview, or behind (panels.js works them out with status.ts). */
+export const setStatus = (text, late) => {
+    const who = document.querySelector('#mir .who');
+    if (who) {
+        who.textContent = text;
+        who.classList.toggle('late', !!late);
+    }
+};
 export async function sendToClaude(e) {
     if (!commentsApi || await commentsApi.canSendToClaude() !== 'available')
         throw Error('off');
@@ -495,7 +503,7 @@ export function initNotes(e) {
     }, 'dark');
     const t = el('span', { id: 'mir-say' });
     t.setAttribute('role', 'status');
-    document.body.prepend(el('div', { id: 'mir' }, el('span', { className: 'who' }, `Version ${e} · ${__MIRROR_COMMIT__}, not the live site`), t, pointButton, changesButton));
+    document.body.prepend(el('div', { id: 'mir' }, el('span', { className: 'who' }, `Mirror · v${e}`), t, pointButton, changesButton));
     setPointing(false);
     notes = browserNotes.read();
     refreshBar();

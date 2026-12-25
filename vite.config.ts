@@ -1,4 +1,5 @@
 import react from '@vitejs/plugin-react';
+import { execFileSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -8,6 +9,8 @@ import { handleLogin, signedIn, type AdminEnv } from './src/lib/session.ts';
 import { handleDrive } from './src/lib/drivefolder.ts';
 import { handleStock } from './api/stock.ts';
 import { fileStore } from './server/claudestore.ts';
+import { VERSION } from './src/lib/version.ts';
+import { shortCommit, versionJson } from './mirror/build/buildinfo.ts';
 
 // Cross-origin isolation unlocks multi-threaded WebAssembly (faster captions).
 // "credentialless" keeps Google Fonts and the Hugging Face model CDN loading.
@@ -21,6 +24,14 @@ const dropLocal = (): Plugin => ({
   name: 'drop-public-local',
   apply: 'build',
   closeBundle() { rmSync(new URL('./dist/local', import.meta.url), { recursive: true, force: true }); },
+});
+
+// The site says which version and commit it serves (/version.json), so a release can be checked against the real thing.
+const git = (args: string[]) => execFileSync('git', args, { cwd: import.meta.dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+const versionFile = (): Plugin => ({
+  name: 'version-file',
+  apply: 'build',
+  generateBundle() { this.emitFile({ type: 'asset', fileName: 'version.json', source: versionJson(VERSION, shortCommit(process.env, git)) }); },
 });
 
 // Vercel runs api/login.ts, api/drive.ts and api/stock.ts; on this Mac the dev and preview servers answer them with the same code.
@@ -69,7 +80,7 @@ const localApi = (env: AdminEnv): Plugin => {
 };
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), dropLocal(), localApi(loadEnv(mode, import.meta.dirname, ['ADMIN_', 'SESSION_', 'LIBRARY_', 'PIXABAY_', 'PEXELS_', 'ANTHROPIC_', 'CLAUDE_']))],
+  plugins: [react(), dropLocal(), versionFile(), localApi(loadEnv(mode, import.meta.dirname, ['ADMIN_', 'SESSION_', 'LIBRARY_', 'PIXABAY_', 'PEXELS_', 'ANTHROPIC_', 'CLAUDE_']))],
   worker: { format: 'es' },
   // Only the caption worker imports this, so Vite would find it at the first upload and reload the page, losing that video.
   optimizeDeps: { include: ['@huggingface/transformers'] },
