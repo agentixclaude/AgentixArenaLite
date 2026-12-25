@@ -159,8 +159,10 @@ may not delete branches.
 the session that makes a release. Three things stand in its way:
 1. Its instructions: never `main`, never a release.
 2. A new required check on pull requests into `main`: the branch being merged must be the work branch. A request's
-   own branch can then never be merged into `main`, by anyone. Adding a check to the rules of `main` is a GitHub
-   setting, so it needs the owner's yes.
+   own branch then cannot be merged into `main` by mistake. The check runs from the copy of its file on `main`, so a
+   pull request cannot switch it off by editing it. It is a guard, not a lock: because the task works as the owner's
+   account, nothing on GitHub can stop someone who sets out to get round it. Adding a check to the rules of `main` is a
+   GitHub setting, so it needs the owner's yes.
 3. Step 4 makes the release itself a named job with its own record. Until then a release still needs the owner's yes
    in a Claude Code session, as today.
 
@@ -215,6 +217,22 @@ deletion) already stops one session from overwriting another.
    what was not proven yet: the task writing to the real page's database, the checks starting on its pull request, a
    second round on the same branch, and the merge into the work branch.
 7. Change the lock command, the owner saves the plugin to their account, and one test lock.
+
+## Changed after the review (25 Dec 2026)
+
+An independent review of the build found no critical fault and six important ones. What changed in the design:
+
+- **A note belongs to the newest request that lists it**, also when the note's own save never arrived. A Send that
+  stops half way can no longer send a note twice.
+- **A request cannot hold its notes for ever.** If the task takes a request and says nothing for 30 minutes, or the
+  record cannot be read, the card says so and offers Try again and Discard. A run that was replaced stops.
+- **Send says which way each note went**, and that a comment is built only when a session takes it up. A note's card
+  says the same before it is sent.
+- **What the owner types is kept.** The box for "Request changes" stays as it is while other cards update, and Send
+  takes a note's text as typed, before the database has answered.
+- **One Send at a time, one decision per request at a time.** A second press does nothing.
+- **The check on `main` is a guard, not a lock** (see "What keeps the task away from `main`").
+- Send and the decisions are functions with tests (`mirror/requestflow.ts`), not only code in the page.
 
 ## Done when
 

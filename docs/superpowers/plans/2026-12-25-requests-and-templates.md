@@ -207,8 +207,10 @@ test('triggerText and eventFor: what the task is started with, and what Updates 
 
 ## After the build (each needs the owner's yes where marked)
 
-- [ ] One fresh reviewer reads the whole branch. Fix what matters with tests. Push, open the pull request into `reboot-step3`.
-- [ ] Copy the 22 page-file templates into the page database, as they are (approved with the design). Check: 28 records, the page file unchanged.
+- [x] One fresh reviewer reads the whole branch. Fix what matters with tests. Push, open the pull request into `reboot-step3`.
+  After the review the check moved out of `ci.yml` into `.github/workflows/release-source.yml` (it runs on
+  `pull_request_target`), and Send and the decisions moved into `mirror/requestflow.ts` with tests.
+- [x] Copy the 22 page-file templates into the page database, as they are (approved with the design). Check: 28 records, the page file unchanged.
 - [ ] Prove that a real page can start a task: one tiny throwaway page with one button and a throwaway task that only repeats what it was started with. The owner presses once.
 - [ ] Merge, release and sync the page (owner's yes at the merge to `main`). Then add "Release source" to the required checks of `main` (approved with the design) and show that a pull request into `main` from another branch cannot be merged.
 - [ ] Create the change task and put its id into the page's private settings (owner's yes).
