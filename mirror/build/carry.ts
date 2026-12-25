@@ -1,6 +1,8 @@
 // What a publish has to carry over from the live backend page. The lock command writes approved templates into the
 // page file itself, one line each under "const LOCKED_TEMPLATES = [". A new build starts with that list empty, so the
 // lines of the live page are put into it. Losing them would lose approved templates.
+import { readInfo, type MirrorInfo } from '../status.ts';
+
 const START = 'const LOCKED_TEMPLATES = [\n';
 
 function block(html: string): { from: number; to: number } {
@@ -29,25 +31,47 @@ export function withLocked(html: string, lines: string): string {
   return html.slice(0, from) + onlyTemplates(lines) + html.slice(to);
 }
 
-// The page keeps its data between publishes (media, previews, looks, demo, sample, brand, cfg). Only code is replaced.
+// What a publish sends is decided by content: a file goes up only when the page lacks it or holds other bytes.
+// Files that only the page has (the locked templates' previews, the sample video, its private settings) are never
+// removed, and the private settings are never sent over the ones the page already has.
 // shortcut: the 27 MB speech model runtime (.wasm) is not sent. Captions cannot run in the page anyway, because it may
 // not download the speech model. Send it if the page platform ever allows that.
-const skip = (f: string) => f.endsWith('.wasm');
+const skip = (path: string) => path.endsWith('.wasm');
+const CFG = 'cfg/arena.json';
 
-export function manifest(built: string[], live: string[]): { add: string[]; remove: string[]; skipped: string[] } {
-  const have = new Set(live), made = new Set(built);
+/** One file and the sha256 of its bytes, as the page's file list gives it. An empty sum means "not known". */
+export interface FileSum { path: string; sha256: string }
+
+export interface Plan { mode: 'patch'; baseVersion: string; add: string[]; remove: string[]; skipped: string[]; same: number }
+
+/** What to send for one publish. It is tied to the version the saved live page came with, so a page that changed since is refused. */
+export function publishPlan(built: FileSum[], live: FileSum[], baseVersion: string): Plan {
+  if (!baseVersion) throw new Error('Give the version id that came with the saved index.html. Publishing over any other version could overwrite a template locked since.');
+  const have = new Map(live.map((f) => [f.path, f.sha256])), made = new Set(built.map((f) => f.path));
+  if (!have.has(CFG) && !made.has(CFG)) throw new Error(`The live page has no ${CFG}, and this build brings none. Without it the page loses its task ids and its texts for Claude. Run again with --cfg <file>.`);
+  const ours = built.filter((f) => !skip(f.path) && !(f.path === CFG && have.has(CFG)));
+  const changed = (f: FileSum) => !f.sha256 || have.get(f.path) !== f.sha256;
   return {
-    add: ['index.html', ...built.filter((f) => f !== 'index.html' && !have.has(f) && !skip(f))],
-    remove: live.filter((f) => f.startsWith('assets/') && !made.has(f)),
-    skipped: built.filter(skip),
+    mode: 'patch',
+    baseVersion,
+    add: ours.filter(changed).map((f) => f.path),
+    remove: live.filter((f) => f.path.startsWith('assets/') && !made.has(f.path)).map((f) => f.path),
+    skipped: built.filter((f) => skip(f.path)).map((f) => f.path),
+    same: ours.filter((f) => !changed(f)).length,
   };
 }
 
-const CFG = 'cfg/arena.json';
+export type Decision = 'publish' | 'up-to-date' | 'preview-showing' | 'not-a-live-build';
 
-/** What to send for one publish. It is tied to the version the saved live page came with, so a page that changed since is refused. */
-export function publishPlan(built: string[], live: string[], baseVersion: string): { mode: 'patch'; baseVersion: string; add: string[]; remove: string[]; skipped: string[] } {
-  if (!baseVersion) throw new Error('Give the version id that came with the saved index.html. Publishing over any other version could overwrite a template locked since.');
-  if (!live.includes(CFG) && !built.includes(CFG)) throw new Error(`The live page has no ${CFG}, and this build brings none. Without it the page loses its task ids and its texts for Claude. Run again with --cfg <file>.`);
-  return { mode: 'patch', baseVersion, ...manifest(built, live) };
+/**
+ * Should a sync publish? page is the page's own mirror.json as read (anything else means: no facts yet).
+ * A sync only ever publishes the live app, and leaves a preview alone unless the person running it says otherwise.
+ */
+export function syncDecision(page: unknown, build: MirrorInfo, plan: { add: string[]; remove: string[] }, replacePreview = false): Decision {
+  const shown = readInfo(page, '');
+  if (!build.live) return 'not-a-live-build';
+  if (shown.commit && !shown.live && !replacePreview) return 'preview-showing';
+  // mirror.json carries the build time, so it differs on every build: by itself it is no reason to publish.
+  const changed = plan.add.some((path) => path !== 'mirror.json') || plan.remove.length > 0;
+  return shown.commit === build.commit && shown.live && !changed ? 'up-to-date' : 'publish';
 }

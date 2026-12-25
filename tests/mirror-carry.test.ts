@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lockedLines, withLocked, manifest, publishPlan } from '../mirror/build/carry.ts';
+import { lockedLines, withLocked, publishPlan, syncDecision, type FileSum } from '../mirror/build/carry.ts';
 
 const page = (lines: string) => `<html><body>\n    <script>\nconst LOCKED_TEMPLATES = [\n${lines}];\nwindow.LOCKED = LOCKED_TEMPLATES;\n    </script>\n    <div id="root"></div>\n</body></html>`;
 const A = '  {"id":"TPL_A","name":"A `tick`, $& and $1, and <\\/script> in a note","rules":["keep ]; inside text"]},\n';
@@ -28,20 +28,6 @@ test('a page without the marker is refused, so templates are never dropped in si
   assert.throws(() => lockedLines(page(A) + page(B)), /LOCKED_TEMPLATES/); // two markers: which one is real?
 });
 
-test('manifest: new code goes in, old code goes out, and data files are never removed', () => {
-  const built = ['index.html', 'assets/index-NEW.js', 'assets/index-NEW.css', 'assets/three.module-X.js', 'assets/ort-wasm-simd.wasm'];
-  const live = ['index.html', 'assets/mirror-OLD.js', 'assets/mirror-OLD.css', 'assets/three.module-X.js', 'media/stills.json', 'prev/TPL_A.jpg', 'looks/pinterest.json', 'demo/s01.mp4', 'sample/talk.mp4', 'brand/emblem.png', 'cfg/arena.json'];
-  assert.deepEqual(manifest(built, live), {
-    add: ['index.html', 'assets/index-NEW.js', 'assets/index-NEW.css'],
-    remove: ['assets/mirror-OLD.js', 'assets/mirror-OLD.css'],
-    skipped: ['assets/ort-wasm-simd.wasm'],
-  });
-});
-
-test('manifest: the page file is always sent, even when nothing else changed', () => {
-  assert.deepEqual(manifest(['index.html', 'assets/a.js'], ['index.html', 'assets/a.js']), { add: ['index.html'], remove: [], skipped: [] });
-});
-
 test('lockedLines: a list that closes on the same line as an entry is refused, not read on into other code', () => {
   const bad = '<script>\nconst LOCKED_TEMPLATES = [\n  {"id":"TPL_A"}];\nwindow.LOCKED = LOCKED_TEMPLATES;\nconst other = [\n  1,\n];\n</script>';
   assert.throws(() => lockedLines(bad), /LOCKED_TEMPLATES/);
@@ -53,19 +39,73 @@ test('only whole template lines are carried: anything else in the list is refuse
   assert.equal(lockedLines(page(A + '\n' + B)), A + '\n' + B); // an empty line between entries is harmless
 });
 
-test('publishPlan: patch mode, with the version the saved page came with', () => {
-  assert.deepEqual(publishPlan(['index.html', 'assets/a.js'], ['index.html', 'cfg/arena.json', 'media/stills.json'], '1798180567-036e'), { mode: 'patch', baseVersion: '1798180567-036e', add: ['index.html', 'assets/a.js'], remove: [], skipped: [] });
+const f = (path: string, sha256 = 'same'): FileSum => ({ path, sha256 });
+const PAGE = [f('index.html'), f('mirror.json', 'old'), f('assets/app-OLD.js'), f('assets/three-X.js'), f('media/stills.json'), f('prev/TPL_A.jpg'), f('sample/talk.mp4'), f('looks/pinterest.json'), f('cfg/arena.json', 'private')];
+
+test('publishPlan: only files whose content changed are sent, and old code is removed', () => {
+  const built = [f('index.html'), f('mirror.json', 'new'), f('assets/app-NEW.js'), f('assets/three-X.js'), f('media/stills.json'), f('looks/pinterest.json', 'changed'), f('assets/ort.wasm')];
+  assert.deepEqual(publishPlan(built, PAGE, 'v7'), {
+    mode: 'patch', baseVersion: 'v7',
+    add: ['mirror.json', 'assets/app-NEW.js', 'looks/pinterest.json'],
+    remove: ['assets/app-OLD.js'],
+    skipped: ['assets/ort.wasm'],
+    same: 3,
+  });
 });
 
-test('publishPlan: without the version of the saved page there is no plan', () => {
-  assert.throws(() => publishPlan(['index.html'], ['index.html', 'cfg/arena.json'], ''), /version/);
+test('publishPlan: files only the page has (previews, sample, settings, data) are never removed', () => {
+  assert.deepEqual(publishPlan([f('index.html')], PAGE, 'v7').remove, ['assets/app-OLD.js', 'assets/three-X.js']);
 });
 
-test('publishPlan: a page that would be left without its private settings is refused', () => {
-  assert.throws(() => publishPlan(['index.html', 'assets/a.js'], ['index.html', 'assets/old.js'], 'v1'), /cfg\/arena\.json/);
+test('publishPlan: the page\'s private settings are sent once, and never over the ones it has', () => {
+  const withCfg = [f('index.html'), f('cfg/arena.json', 'from-disk')];
+  assert.deepEqual(publishPlan(withCfg, PAGE, 'v7').add, []);
+  assert.deepEqual(publishPlan(withCfg, [f('index.html')], 'v7').add, ['cfg/arena.json']);
 });
 
-test('publishPlan: the first publish sends the private settings, and a later one never overwrites them', () => {
-  assert.deepEqual(publishPlan(['index.html', 'cfg/arena.json'], ['index.html'], 'v1').add, ['index.html', 'cfg/arena.json']);
-  assert.deepEqual(publishPlan(['index.html', 'cfg/arena.json'], ['index.html', 'cfg/arena.json'], 'v1').add, ['index.html']);
+test('publishPlan: a file the page lists without a content sum is sent again', () => {
+  assert.deepEqual(publishPlan([f('index.html', 'abc')], [{ path: 'index.html', sha256: '' }, f('cfg/arena.json')], 'v7').add, ['index.html']);
 });
+
+test('publishPlan: no plan without the saved page\'s version, or for a page that would be left without settings', () => {
+  assert.throws(() => publishPlan([f('index.html')], PAGE, ''), /version/);
+  assert.throws(() => publishPlan([f('index.html')], [f('index.html')], 'v7'), /cfg\/arena\.json/);
+});
+
+const build = { version: '0.29.1', commit: 'ab12cd3', live: true, builtAt: 'now' };
+const pageNow = { version: '0.29.0', commit: 'df65fb3', live: true, builtAt: 'then' };
+const some = { add: ['mirror.json', 'assets/app-NEW.js'], remove: ['assets/app-OLD.js'] };
+const onlyFacts = { add: ['mirror.json'], remove: [] };
+
+test('syncDecision: a newer live build replaces the page', () => {
+  assert.equal(syncDecision(pageNow, build, some), 'publish');
+});
+
+test('syncDecision: the same commit with nothing but the build time changed is up to date', () => {
+  assert.equal(syncDecision({ ...pageNow, commit: 'ab12cd3', version: '0.29.1' }, build, onlyFacts), 'up-to-date');
+  assert.equal(syncDecision({ ...pageNow, commit: 'ab12cd3' }, build, { add: [], remove: [] }), 'up-to-date');
+});
+
+test('syncDecision: the same commit with a changed file is published again, so drift heals', () => {
+  assert.equal(syncDecision({ ...pageNow, commit: 'ab12cd3' }, build, some), 'publish');
+});
+
+test('syncDecision: a preview on the page is left alone, unless the person running the sync says so', () => {
+  const preview = { ...pageNow, live: false };
+  assert.equal(syncDecision(preview, build, some), 'preview-showing');
+  assert.equal(syncDecision(preview, build, some, true), 'publish');
+});
+
+test('syncDecision: replacing a preview of the same commit still publishes, so the page stops calling itself a preview', () => {
+  assert.equal(syncDecision({ ...pageNow, commit: 'ab12cd3', live: false }, build, onlyFacts, true), 'publish');
+});
+
+test('syncDecision: a build that is not the live app is never published by a sync', () => {
+  assert.equal(syncDecision(pageNow, { ...build, live: false }, some), 'not-a-live-build');
+  assert.equal(syncDecision(pageNow, { ...build, live: false }, some, true), 'not-a-live-build');
+});
+
+test('syncDecision: a page with no build facts yet is published to', () => {
+  for (const page of [undefined, null, '<!doctype html>', {}, { commit: 5 }]) assert.equal(syncDecision(page, build, onlyFacts), 'publish');
+});
+
