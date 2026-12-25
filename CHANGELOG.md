@@ -2,6 +2,14 @@
 
 Every change is listed here. More → What's new shows customers only what they can use.
 
+## 0.29.2 · 25 Dec 2026
+
+- Nothing new for customers
+- The backend page turns the changes sent from Make changes into one request with an id. A Claude cloud task builds it on a branch of its own, and the owner approves it, asks for changes or discards it on the request's card (mirror/requests.ts for the rules, mirror/requestflow.ts for the order of the writes)
+- A change to the backend page itself, and "Add to the site", keep the older way, and so does every change when the task cannot be reached. The page says which way each one went
+- Locked templates are read from the page's database. A template that is only in the page file is named in Templates in
+- Rules for every session are in AGENTS.md. A check of its own, Release source, guards pull requests into main (.github/workflows/release-source.yml)
+
 ## 0.29.1 · 25 Dec 2026
 
 - Nothing new for customers

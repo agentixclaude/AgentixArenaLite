@@ -14,6 +14,8 @@ export interface Cfg {
   /** The cloud tasks started by "Start the edit" and by Video check. */
   editTrigger: string;
   qcTrigger: string;
+  /** The cloud task that builds a change request sent from Make changes. */
+  changeTrigger: string;
   /** Texts given to Claude. fill() replaces their {{marks}}. */
   prompts: Prompts;
   /** The page's own history for the Updates tab: date, title, text. */
@@ -33,6 +35,7 @@ export function readCfg(raw: unknown): Cfg {
     testEditorUrl: str(r.testEditorUrl),
     editTrigger: str(r.editTrigger),
     qcTrigger: str(r.qcTrigger),
+    changeTrigger: str(r.changeTrigger),
     prompts: Object.fromEntries(PROMPTS.map((k) => [k, str(p[k])])) as unknown as Prompts,
     updates: (Array.isArray(r.updates) ? r.updates : []).filter((u): u is [string, string, string] => Array.isArray(u) && u.length === 3 && u.every((x) => typeof x === 'string')),
   };

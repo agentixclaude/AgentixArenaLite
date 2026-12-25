@@ -1,5 +1,5 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.29.1';
+export const VERSION = '0.29.2';
 export const RELEASED = '25 Dec 2026';
 
 /** For customers: what they can now do, in plain words. Everything else goes in CHANGELOG.md. */

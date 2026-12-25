@@ -1,0 +1,24 @@
+# Only the work branch may be merged into main, so a change request's own branch cannot reach the live site by mistake.
+# The main ruleset requires this check ("Release source").
+#
+# It runs on pull_request_target, which takes this file from main and not from the branch being merged: a pull request
+# cannot switch its own check off by editing this file. That is also why it must never run that branch's code: no
+# checkout, no action, no rights. It guards against a mistake. It is not proof against someone who sets out to get
+# round it, and a release still needs the owner's yes.
+name: Release source
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited] # edited: a pull request that is pointed at main later
+permissions: {}
+jobs:
+  release-source:
+    name: Release source
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull requests into main must come from reboot-step3
+        if: github.head_ref != 'reboot-step3' || github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "Pull requests into main must come from reboot-step3."
+          exit 1
+      - run: echo "This pull request's source branch is allowed."
