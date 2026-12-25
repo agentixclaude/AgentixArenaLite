@@ -4,6 +4,7 @@
   "testEditorUrl": "https://your-private-test-copy.example",
   "editTrigger": "trig_xxxxxxxxxxxxxxxx",
   "qcTrigger": "trig_xxxxxxxxxxxxxxxx",
+  "changeTrigger": "trig_xxxxxxxxxxxxxxxx",
   "prompts": {
     "planSchema": "The scene plan format Claude must answer in.",
     "plan": "What Claude is asked when it writes a plan. Marks: {{schema}} {{match}} {{extra}} {{name}} {{seconds}} {{words}}",
