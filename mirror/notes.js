@@ -495,7 +495,7 @@ export function initNotes(e) {
     }, 'dark');
     const t = el('span', { id: 'mir-say' });
     t.setAttribute('role', 'status');
-    document.body.prepend(el('div', { id: 'mir' }, el('span', { className: 'who' }, `Version ${e} · ${__MIRROR_COMMIT__}, not the live site`), t, pointButton, changesButton));
+    document.body.prepend(el('div', { id: 'mir' }, el('span', { className: 'who' }, `Mirror · v${e}`), t, pointButton, changesButton));
     setPointing(false);
     notes = browserNotes.read();
     refreshBar();
