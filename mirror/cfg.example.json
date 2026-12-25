@@ -1,0 +1,18 @@
+{
+  "vercel": { "projectId": "prj_xxxxxxxxxxxxxxxx", "slug": "your-team" },
+  "trackerUrl": "https://claude.ai/artifact/xxxxxxxxxxxxxxxx",
+  "testEditorUrl": "https://your-private-test-copy.example",
+  "editTrigger": "trig_xxxxxxxxxxxxxxxx",
+  "qcTrigger": "trig_xxxxxxxxxxxxxxxx",
+  "prompts": {
+    "planSchema": "The scene plan format Claude must answer in.",
+    "plan": "What Claude is asked when it writes a plan. Marks: {{schema}} {{match}} {{extra}} {{name}} {{seconds}} {{words}}",
+    "planMatch": "Added when a locked template is chosen. Marks: {{name}} {{summary}} {{layouts}} {{motion}} {{keep}} {{avoid}}",
+    "planExtra": "Added when the editor asks for something more. Mark: {{extra}}",
+    "planRetry": "Asked again after a plan was refused. Marks: {{prompt}} {{error}}",
+    "qcCaptions": "The caption proofreading request. Marks: {{script}} {{captions}}",
+    "qcScript": "The script part of that request. Mark: {{script}}",
+    "qcFrames": "The frame check request. Marks: {{aspect}} {{count}} {{notes}}"
+  },
+  "updates": [["1 Jan 2026", "Title of the update", "What changed on the page."]]
+}

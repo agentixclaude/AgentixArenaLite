@@ -1,11 +1,11 @@
-# Tests and build on every push to the preview branch and every pull request into main.
+# Tests, type check and both builds on every push to the preview branch and every pull request into main or into it.
 # The main ruleset requires this check ("Tests and build") before a merge can go live.
 name: CI
 on:
   push:
     branches: [main, reboot-step3]
   pull_request:
-    branches: [main]
+    branches: [main, reboot-step3]
 permissions:
   contents: read
 jobs:
@@ -16,8 +16,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 26 # same as the Mac: node --test takes the tests/ folder
+          node-version: 26 # same as the Mac
           cache: npm
       - run: npm ci
       - run: npm test
+      - run: npm run typecheck
       - run: npm run build
+      - run: npm run build:mirror # the backend page builds from the same code (mirror/README.md)
