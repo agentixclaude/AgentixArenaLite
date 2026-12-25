@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { requestId, route, newRequest, readRequest, canAsk, card, noteStatus, oldFlowReset, triggerText, eventFor, type Ask, type State } from '../mirror/requests.ts';
+import { requestId, route, newRequest, readRequest, canAsk, card, waitsForOwner, followed, requestOf, noteStatus, wayLine, taskSays, commentSays, oldFlowReset, triggerText, eventFor, type Ask, type State } from '../mirror/requests.ts';
 
 const at = new Date('2026-12-25T10:00:00Z');
 const ASKS: Ask[] = ['build', 'change', 'approve', 'discard'];
@@ -33,11 +33,22 @@ test('readRequest: a document with anything in it still gives a whole request', 
 });
 
 test('canAsk: only what the state allows, and nothing while an ask waits', () => {
-  const r = (state: State, ask: Ask | '' = '') => ({ ...readRequest('CR-1', {}), state, ask });
-  assert.deepEqual(ASKS.filter((a) => canAsk(r('ready'), a)), ['change', 'approve', 'discard']);
-  assert.deepEqual(ASKS.filter((a) => canAsk(r('failed'), a)), ['build', 'discard']);
-  for (const s of ['queued', 'working', 'approved', 'discarded'] as State[]) assert.equal(ASKS.some((a) => canAsk(r(s), a)), false);
-  assert.equal(canAsk(r('ready', 'approve'), 'discard'), false);
+  const r = (state: State, ask: Ask | '' = '') => ({ ...readRequest('CR-1', {}), state, ask, askAt: '2026-12-25T09:59:00.000Z' });
+  assert.deepEqual(ASKS.filter((a) => canAsk(r('ready'), a, +at)), ['change', 'approve', 'discard']);
+  assert.deepEqual(ASKS.filter((a) => canAsk(r('failed'), a, +at)), ['build', 'discard']);
+  for (const s of ['queued', 'working', 'approved', 'discarded'] as State[]) assert.equal(ASKS.some((a) => canAsk(r(s), a, +at)), false);
+  assert.equal(canAsk(r('ready', 'approve'), 'discard', +at), false);
+});
+
+test('canAsk: a task that took a request and then went silent no longer locks it', () => {
+  const taken = { ...readRequest('CR-1', {}), state: 'working' as const, askAt: '2026-12-25T09:29:00.000Z' }; // 31 minutes ago
+  assert.deepEqual(ASKS.filter((a) => canAsk(taken, a, +at)), ['build', 'discard']);
+  assert.deepEqual(ASKS.filter((a) => canAsk({ ...taken, askAt: '2026-12-25T09:31:00.000Z' }, a, +at)), []); // 29 minutes: it may still be at work
+  assert.deepEqual(ASKS.filter((a) => canAsk({ ...taken, state: 'queued' }, a, +at)), ['build', 'discard']);
+  // a document nobody can read (no state, no time) must not hold its notes for ever
+  assert.deepEqual(ASKS.filter((a) => canAsk(readRequest('CR-2', 5), a, +at)), ['build', 'discard']);
+  // silence does not open a request that is finished
+  for (const s of ['approved', 'discarded'] as State[]) assert.equal(ASKS.some((a) => canAsk({ ...taken, state: s }, a, +at)), false);
 });
 
 test('card: says what is proven, and what was only asked', () => {
@@ -65,14 +76,75 @@ test('card: an address that is not https is never a link, and a start that got n
   assert.equal(card({ ...waiting, ask: '', state: 'working' }, +at).stuck, false); // the task has it
 });
 
+test('card: a request the task took and then left silent says so and offers a way out', () => {
+  const taken = { ...readRequest('CR-1', {}), state: 'working' as const, askAt: '2026-12-25T09:29:00.000Z' };
+  const c = card(taken, +at);
+  assert.equal(c.status, 'No word from the task for 30 minutes. It has probably stopped.');
+  assert.deepEqual([c.buttons, c.quiet, c.stuck], [['build', 'discard'], true, false]);
+  const fresh = card({ ...taken, askAt: '2026-12-25T09:58:00.000Z' }, +at);
+  assert.deepEqual([fresh.status, fresh.buttons, fresh.quiet], ['Claude is working on it', [], false]);
+  assert.equal(card({ ...taken, state: 'ready' }, +at).quiet, false);
+});
+
+test('waitsForOwner: a request counts on the Make changes button when the owner can decide something', () => {
+  const r = (state: State, ask: Ask | '' = '', askAt = '2026-12-25T09:59:00.000Z') => ({ ...readRequest('CR-1', {}), state, ask, askAt });
+  assert.deepEqual((['ready', 'failed', 'working', 'approved', 'discarded'] as State[]).map((s) => waitsForOwner(r(s), +at)), [true, true, false, false, false]);
+  assert.equal(waitsForOwner(r('ready', 'approve'), +at), false);
+  assert.equal(waitsForOwner(r('working', '', '2026-12-25T09:00:00.000Z'), +at), true);
+});
+
+const req = (id: string, state: State, notes: string[] = [], createdAt = '2026-12-25T09:00:00.000Z') => ({ ...readRequest(id, { notes: notes.map((n) => ({ id: n })) }), state, createdAt });
+
 test('noteStatus: a note follows its request', () => {
-  const byId = new Map([['A', { ...readRequest('A', {}), state: 'approved' as const }], ['D', { ...readRequest('D', {}), state: 'discarded' as const }], ['W', { ...readRequest('W', {}), state: 'working' as const }]]);
-  assert.equal(noteStatus({ status: 'sent', request: 'A' }, byId), 'approved');
-  assert.equal(noteStatus({ status: 'sent', request: 'D' }, byId), undefined); // back under "To send"
-  assert.equal(noteStatus({ status: 'sent', request: 'W' }, byId), 'sent');
-  assert.equal(noteStatus({ status: 'sent', request: 'gone' }, byId), 'sent'); // its request is not loaded yet
-  assert.equal(noteStatus({ status: 'done' }, byId), 'done'); // no request: the note's own word
-  assert.equal(noteStatus({}, byId), undefined);
+  assert.equal(noteStatus({ status: 'sent' }, req('A', 'approved')), 'approved');
+  assert.equal(noteStatus({ status: 'sent' }, req('D', 'discarded')), undefined); // back under "To send"
+  assert.equal(noteStatus({ status: 'sent' }, req('W', 'working')), 'sent');
+  assert.equal(noteStatus({}, req('W', 'working')), 'sent'); // the note's own save never arrived: the request still has it
+  assert.equal(noteStatus({ status: 'sent' }, undefined), 'sent'); // its request is not loaded yet
+  assert.equal(noteStatus({ status: 'done' }, undefined), 'done'); // no request: the note's own word
+  assert.equal(noteStatus({}, undefined), undefined);
+});
+
+test('requestOf: a note belongs to the newest request that lists it, also when its own save never arrived', () => {
+  const old = req('CR-OLD', 'discarded', ['n1', 'n2'], '2026-12-24T09:00:00.000Z'), now = req('CR-NEW', 'queued', ['n1', 'n2']), other = req('CR-APR', 'approved', ['n3'], '2026-12-23T09:00:00.000Z');
+  const all = [now, other, old], byId = new Map(all.map((r) => [r.id, r])), listed = followed(all);
+  assert.equal(requestOf({ id: 'n1', request: 'CR-NEW' }, byId, listed)?.id, 'CR-NEW');
+  assert.equal(requestOf({ id: 'n2' }, byId, listed)?.id, 'CR-NEW'); // half-finished Send: saved in the request, not in the note
+  assert.equal(requestOf({ id: 'n2', request: 'CR-OLD' }, byId, listed)?.id, 'CR-NEW'); // sent again after a discard, and the note still names the old one
+  assert.equal(requestOf({ id: 'n3', request: 'CR-APR' }, byId, listed)?.id, 'CR-APR');
+  assert.equal(requestOf({ id: 'n9' }, byId, listed), undefined);
+  // only a discarded request lists it: the note names it, and so returns to "To send"
+  const gone = [old], goneById = new Map(gone.map((r) => [r.id, r]));
+  assert.equal(noteStatus({ status: 'sent' }, requestOf({ id: 'n1', request: 'CR-OLD' }, goneById, followed(gone))), undefined);
+  assert.equal(requestOf({ id: 'n1' }, goneById, followed(gone)), undefined);
+  // two live requests list one note (a Send that was repeated): the newer one has it, whatever the order they arrive in
+  const first = req('CR-1ST', 'ready', ['n1'], '2026-12-25T08:00:00.000Z'), second = req('CR-2ND', 'queued', ['n1'], '2026-12-25T08:30:00.000Z');
+  assert.equal(followed([first, second]).get('n1')?.id, 'CR-2ND');
+  assert.equal(followed([second, first]).get('n1')?.id, 'CR-2ND');
+});
+
+test('wayLine: a note says which way it goes, or went, when no request card says it', () => {
+  assert.equal(wayLine({ kind: 'Backend tab' }, undefined, false, true), 'Goes to Claude on your computer');
+  assert.equal(wayLine({ kind: 'Template' }, undefined, false, false), 'Goes to Claude on your computer');
+  assert.equal(wayLine({ kind: 'Button' }, undefined, false, true), ''); // the cloud task: its request card will say it
+  assert.equal(wayLine({ kind: 'Button' }, undefined, false, false), 'Goes to Claude as a comment'); // this page cannot reach the task
+  assert.equal(wayLine({ kind: 'Backend tab' }, 'sent', false, true), 'Sent to Claude on your computer');
+  assert.equal(wayLine({ kind: 'Button' }, 'sent', false, false), 'Sent to Claude on your computer');
+  assert.equal(wayLine({ kind: 'Button' }, 'sent', true, true), ''); // it has a request
+  assert.equal(wayLine({ kind: 'Button', request: 'CR-GONE' }, 'sent', false, true), ''); // it names a request that is not loaded: no claim about the way
+  assert.equal(wayLine({ kind: 'Button', request: 'CR-OLD' }, undefined, false, false), 'Goes to Claude as a comment'); // back under "To send" after a discard
+  for (const st of ['done', 'answered', 'approved']) assert.equal(wayLine({ kind: 'Backend tab' }, st, false, true), '');
+});
+
+test('taskSays and commentSays: Send says which way the notes went and what happens next', () => {
+  assert.equal(taskSays(2, 'CR-261225-AAA', true, true), 'Sent 2 to the cloud task as CR-261225-AAA. Its card shows what Claude reports.');
+  assert.match(taskSays(1, 'CR-261225-AAA', true, false), /^Saved 1 as CR-261225-AAA, but the task did not start\. Press Start it again/);
+  assert.match(taskSays(1, 'CR-261225-AAA', false, false), /^Not sent, and your list is safe/);
+  assert.equal(commentSays(2, 0), 'Sent 2 to Claude on your computer: a change to this page, or a clip for the site, needs a session there.');
+  assert.equal(commentSays(0, 1), 'Sent 1 as a comment, because this page cannot reach the cloud task. Nothing is built until a Claude Code session on your computer takes it up.');
+  assert.match(commentSays(0, 3), /takes them up\.$/);
+  assert.match(commentSays(1, 2), /^Sent 1 to Claude on your computer.* Sent 2 as a comment, because/);
+  assert.equal(commentSays(0, 0), '');
 });
 
 test('oldFlowReset: a note the old flow left half way goes back to "To send"', () => {

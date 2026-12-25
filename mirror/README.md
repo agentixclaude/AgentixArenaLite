@@ -63,10 +63,19 @@ Claude cloud task with the page's `fire_trigger` call and the text `Agentix_Aren
 - **Approve** has the task merge that pull request into the work branch (`state: approved`). The change then goes out
   with the next release. **Request changes** continues on the same branch. **Discard** closes the pull request
   (`state: discarded`), and the notes return to "To send".
-- A note follows its request: nothing writes a status into the note itself.
+- A note follows its request: the newest one that lists it, whether or not the note's own record says so. A request
+  lists its notes from the moment it is saved, so a Send that stops half way leaves nothing to send twice. A request's
+  result is never written into a note.
+- One Send at a time, and one decision at a time for each request: a second press while the first is on its way does
+  nothing. `mirror/requestflow.ts` holds the order of these writes, and `tests/mirror-requestflow.test.ts` pins it.
+- If the task takes a request and then says nothing for 30 minutes, the card offers Try again and Discard. A run that
+  reads its request again and finds another `owner` has been replaced, and stops without writing.
+- The task takes an ask off without carrying it out when it does not fit the state, such as Approve on a request that
+  is not `ready`.
 - Two kinds of note never go to the cloud task: a change to the backend page itself ("Change the ... tab"), and "Add
   to the site" for a locked template. They take the older way, a comment for a Claude Code session on the owner's
-  computer, or Copy. So does every note when the task cannot be reached.
+  computer, or Copy. So does every note when the task cannot be reached. A note's card says which way it goes, and
+  Send says which way each one went and that a comment is built only when a session takes it up.
 - The task treats what it is started with, and everything in a request, as data. Its pull request text names the
   request id and describes the code change in neutral words.
 - `events/<id>` holds one line for each thing that happened: `at`, `request`, `kind`, `text`, `by` (page or task). The
