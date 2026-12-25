@@ -1,9 +1,18 @@
-// Entry of the backend page: the adapter first, then the unchanged app with a sample project in it.
+// Entry of the backend page: the adapter first, then the unchanged app with a sample project in it and the panels around it.
 import './shim';
 import { createRoot } from 'react-dom/client';
 import '../src/styles.css';
+import './mirror.css';
 import App from '../src/App';
+import { VERSION } from '../src/lib/version';
 import { loadSample } from './sample';
+import { loadCfg } from './config';
+
+// The panels read the page's private values when their files are first loaded, so they are loaded after those values.
+const panels = loadCfg()
+  .then(() => Promise.all([import('./notes.js'), import('./panels.js')]))
+  .then(([notes, tabs]) => { notes.initNotes(VERSION); tabs.initPanels(); })
+  .catch((e) => console.warn('backend panels:', e));
 
 let shown = false;
 const show = () => {
@@ -11,6 +20,6 @@ const show = () => {
   shown = true;
   createRoot(document.getElementById('root')!).render(<App />);
 };
-// The app opens once the sample is saved, or after eight seconds without it.
+// The app opens once the panels are up and the sample is saved, or after eight seconds without them.
 setTimeout(show, 8000);
-loadSample().catch((e) => console.warn('sample project:', e)).finally(show);
+Promise.all([panels, loadSample().catch((e) => console.warn('sample project:', e))]).finally(show);
