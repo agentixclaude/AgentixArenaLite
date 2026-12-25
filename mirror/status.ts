@@ -47,14 +47,15 @@ const named = (version: string, commit: string) => [version && 'v' + version, co
 export function statusOf(info: MirrorInfo, deploys: Deploy[] | null, notLive: number, when: (t: string | number) => string): Status {
   const kind = !info.commit ? 'unknown' : info.live ? 'live' : 'preview';
   const live = deploys?.find((d) => d.state === 'ready') ?? null, newest = deploys?.[0] ?? null;
-  const behind = kind === 'live' && !!live && live.commit !== info.commit;
+  const comparable = !!live && !!live.commit; // a release without a commit cannot be compared with this build
+  const behind = kind === 'live' && comparable && live.commit !== info.commit;
   const mine = named(info.version, info.commit);
   // Two releases can carry one version number, so then the commits tell them apart.
   const byVersion = !!live && !!live.version && live.version !== info.version;
 
   const bar = kind === 'unknown' ? `Mirror · v${info.version}`
     : kind === 'preview' ? `Preview, not live · ${mine}`
-    : !live ? `Mirror · ${mine} · live site not checked`
+    : !live || !comparable ? `Mirror · ${mine} · live site not checked`
     : behind ? `Behind the live site · this mirror ${byVersion ? 'v' + info.version : info.commit} · live ${byVersion ? 'v' + live.version : live.commit}`
     : `Live mirror · ${mine} · synced ${when(info.builtAt)}`;
 

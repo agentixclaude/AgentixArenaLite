@@ -88,3 +88,10 @@ test('statusOf: a page without build facts shows its version and nothing it cann
   assert.equal(s.bar, 'Mirror · v0.29.0');
   assert.deepEqual(s.rows.slice(1, 3), [['This mirror', 'v0.29.0 · build not known'], ['Last synced', 'not known']]);
 });
+
+test('statusOf: a release Vercel names without a commit cannot be compared, so the page is not called behind', () => {
+  const s = statusOf(info, [{ ...ready, commit: '' }], 0, when);
+  assert.equal(s.behind, false);
+  assert.equal(s.bar, 'Mirror · v0.29.0 · df65fb3 · live site not checked');
+  assert.deepEqual(s.rows[0], ['Live site', 'v0.29.0 · ready since T(1798117867459)']);
+});
