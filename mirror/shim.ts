@@ -1,6 +1,7 @@
 // The adapter between the app and the backend page. It must be the first import of the entry: it replaces
 // window.fetch before any app code can call the server. The answers themselves are in route.ts.
 import { route } from './route';
+import { packOf } from './packname';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const pageFetch = window.fetch.bind(window);
@@ -25,10 +26,10 @@ function pack(name: string): Promise<Record<string, string>> {
 async function previewUrl(path: string): Promise<string> {
   const known = urls.get(path);
   if (known) return known;
-  const file = path.split('/').pop()!, ext = file.split('.').pop()!;
-  const data = await pack(ext === 'jpg' ? 'stills' : 'motion-' + file.split('-')[0].replace(/^TPL.*/, 'tpl')).then((p) => p[file], () => undefined);
+  const file = path.split('/').pop()!, name = packOf(file);
+  const data = name ? await pack(name).then((p) => p[file], () => undefined) : undefined;
   if (!data) return path;
-  const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: TYPES[ext] }));
+  const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: TYPES[file.split('.').pop()!] }));
   urls.set(path, url);
   return url;
 }
