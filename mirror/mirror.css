@@ -1113,6 +1113,11 @@ body {
   gap:12px;
   display:grid;
 }
+.bk .pick .in {
+  color:#dbff4f;
+  width:20px;
+  text-align:center;
+}
 .bk .pick input {
   accent-color:#dbff4f;
   width:20px;
