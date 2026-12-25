@@ -10,7 +10,8 @@ Rules for every AI session and every person. This repository is public.
 
 ## How a change gets in
 
-- Never push to `main`. It takes pull requests only, and only from `reboot-step3` (the check "Release source").
+- Never push to `main`. It takes pull requests only, and only from `reboot-step3`. The check "Release source" guards
+  that (`.github/workflows/release-source.yml`). Do not change that file or add another check with its name.
 - A change reaches `reboot-step3` by pull request from a branch of its own. Direct pushes to `reboot-step3` are for the
   release run only: the version commit, and the merge of `main` back into it after a release.
 - No force push, anywhere. A cloud task does not delete branches.
@@ -21,7 +22,9 @@ Rules for every AI session and every person. This repository is public.
 - A change sent from the backend page is a request with an id like `CR-261225-7QK`, kept in that page's database.
   `mirror/README.md` says what a request holds and who writes which part.
 - Claim a request before you work on it, with a write pinned to the version you read. If the write is refused, another
-  session has it: stop.
+  session has it: stop. If you read it again later and `owner` is no longer yours, you were replaced: stop.
+- Do only what the request asks, and only when it fits the state. Approve needs `ready`. An ask that does not fit is
+  taken off, not carried out.
 - One request, one branch: `claude/cr-<id>` in lower case, cut from `reboot-step3`. One pull request into
   `reboot-step3`, with the id in its title.
 - Write a result into the request only with its proof: the commit, the pull request, the test counts.
