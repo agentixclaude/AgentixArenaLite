@@ -310,7 +310,6 @@ function editPanel() {
                 return;
             }
             const r = e;
-            const a = planPrompt(r, lockedTemplates().find(e => e.id === l.value), d.value.trim());
             p.disabled = true;
             m.hidden = false;
             n = new AbortController;
@@ -318,6 +317,8 @@ function editPanel() {
             f();
             i.textContent = 'Claude is writing the plan. This can take a minute or two.';
             try {
+                // inside the try: without the page's instructions for Claude this throws, and the message below says so
+                const a = planPrompt(r, lockedTemplates().find(e => e.id === l.value), d.value.trim());
                 const e = { modelTier: 'complex', signal: n.signal, cache: false };
                 let o = await claudeApi.json(a, e);
                 try {
@@ -389,7 +390,7 @@ function editPanel() {
                 return;
             }
             try {
-                if (!mcp)
+                if (!mcp || !EDIT_TRIGGER)
                     throw Error('off');
                 await mcp.callTool('Claude Code Remote', 'fire_trigger', { trigger_id: EDIT_TRIGGER, text: k(n.id) }, { cache: false });
                 T.textContent = `Started ${n.code}. Its status shows below, and Claude asks you when it needs a choice.`;
@@ -445,6 +446,8 @@ const goLiveMessage = (e, t) => {
 };
 async function readLiveDeploy() {
     try {
+        if (!VERCEL_QUERY)
+            return;
         const e = await mcp.callTool('Vercel', 'list_deployments', VERCEL_QUERY, { cache: false });
         const t = typeof e.payload == 'string' ? JSON.parse(e.payload) : e.payload;
         const n = (t?.result ?? t)?.deployments;

@@ -29,15 +29,20 @@ page and no outside connections.
 
 Claude publishes with its Artifact tools, and only after the user says yes.
 
-1. Build from a tree whose app is the same as `origin/main`. The bar then names the live commit. A build from any other
-   tree names its own commit.
-2. Save the live page's `index.html` and its file list, then run
-   `node scripts/mirror-pack.mjs <index.html> <file list as a JSON array>`. It carries the locked template lines into
-   `dist-mirror/index.html` and prints which files to send and which old `assets/` files to remove.
-3. Publish those files with the live version as the base version. If the page changed in between, the publish is
-   refused: start again from step 2.
-4. Check the page: the bar shows the version and commit, every panel opens, the template count and the database counts
-   are what they were.
+1. Run `git fetch origin`, then build from a tree whose app is the same as `origin/main`. The bar then names the live
+   commit. A build from any other tree names its own commit.
+2. Save the live page: its `index.html` as a file, byte for byte (read it with the file tool that saves to disk, not
+   as text on screen), the version id that came with that file, and the list of the page's file paths as a JSON array.
+3. Run `node scripts/mirror-pack.mjs <index.html> <file list> <version id>`. It carries the locked template lines into
+   `dist-mirror/index.html` and prints the publish plan. It refuses a list that holds anything but whole template
+   lines, and a page that would be left without `cfg/arena.json`. For a page that has no `cfg/arena.json` yet, add
+   `--cfg <file with the private values>`, once.
+4. Publish exactly what the plan lists: send `add`, remove `remove`, in **patch mode**, with the plan's `baseVersion`
+   as the base version. Never use replace mode: it deletes every file that is not named, which would remove the media,
+   the previews and the private values. If the publish is refused because the page changed, start again from step 2.
+   Using a newer version id instead would overwrite a template that was locked in between.
+5. Check the page: the bar shows the version and commit, every panel opens, the template count and the database counts
+   are what they were. Keep the `index.html` saved in step 2 until this check has passed.
 
 Never touched by a publish: the page database, and the page's own `media/`, `prev/`, `looks/`, `demo/`, `sample/`,
 `brand/` and `cfg/` files.

@@ -44,7 +44,7 @@
 - Test: `tests/mirror-build.test.ts`
 
 **Interfaces:**
-- Produces: `relativePaths(code: string): string` turns `'/looks/`, `'/local/`, `'/demo/`, `'/brand/` string starts (any quote) into relative ones and leaves `/api/` alone. `liveCommit(run: (args: string[]) => string): { commit: string; live: boolean }` returns the short commit of `origin/main` when the trees of `src`, `public`, `index.html` and `package.json` equal `HEAD`'s, else the short `HEAD` with `live: false`. The build defines `__MIRROR_COMMIT__` and `__MIRROR_LIVE__`.
+- Produces: `relativePaths(code: string): string` turns `'/looks/`, `'/local/`, `'/demo/`, `'/brand/` string starts (any quote) into relative ones and leaves `/api/` alone. `liveCommit(run: (args: string[]) => string): { commit: string; live: boolean }` returns the short commit of `origin/main` when the trees of `src`, `public`, `index.html` and `package-lock.json` equal `HEAD`'s (`package.json` itself gains scripts on this branch), else the short `HEAD` with `live: false`. The build defines `__MIRROR_COMMIT__` and `__MIRROR_LIVE__`.
 
 - [ ] Test: `relativePaths` on `fetch('/looks/a.json')`, `"/brand/emblem.png"`, `` `/demo/cast.json` `` and `fetch('/api/login')`; expect the first three relative and the last unchanged.
 - [ ] Test: `liveCommit` with a fake `run`: equal trees give `{ commit: 'abc1234', live: true }`, different trees give the `HEAD` commit and `live: false`.
@@ -100,7 +100,7 @@
 - Test: `tests/mirror-carry.test.ts`
 
 **Interfaces:**
-- Produces: `lockedLines(liveHtml: string): string` (the text between `const LOCKED_TEMPLATES = [\n` and the next line that is exactly `];`), `withLocked(builtHtml: string, lines: string): string`, `manifest(builtFiles: string[], liveFiles: string[]): { add: string[]; remove: string[] }` where `remove` holds only live `assets/*` files the build no longer has.
+- Produces: `lockedLines(liveHtml: string): string` (the text between `const LOCKED_TEMPLATES = [\n` and the next line that is exactly `];`), `withLocked(builtHtml: string, lines: string): string`, `manifest(builtFiles: string[], liveFiles: string[]): { add: string[]; remove: string[] }` where `remove` holds only live `assets/*` files the build no longer has. Added after review: both functions refuse anything but whole template lines, and `publishPlan(built, live, baseVersion)` returns the manifest in patch mode over the saved page's version and refuses a page that would be left without `cfg/arena.json`.
 
 - [ ] Test: lines with a backtick, `$&` and `</script` survive `withLocked(built, lockedLines(live))` unchanged; a live page with no lines gives an empty block; a built page without the marker throws.
 - [ ] Test `manifest`: data files (`media/`, `prev/`, `looks/`, `demo/`, `sample/`, `brand/`, `cfg/`) are never in `remove`.
