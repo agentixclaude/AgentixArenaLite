@@ -1,17 +1,230 @@
 {
-  "db": {
-    "templates": [
-      { "id": "TPL_DEMO1", "data": { "code": "DEMO1", "name": "Demo look · big titles", "title": "A demo video", "series": "Demo", "aspect": "9:16", "approvedAt": "2026-12-01T10:00:00Z", "status": "locked", "reuse": "Any talking-head short", "look": { "summary": "Dark studio, one accent colour.", "palette": ["#090b0e", "#dbff4f"], "fonts": ["Manrope"], "captions": "Two words at a time", "layouts": "Full, split", "motion": "Soft push-ins", "audio": "Quiet whooshes" }, "rules": ["Keep: titles on the hook only"], "avoid": ["Text over the face"], "files": { "final": "demo_final.mp4" } } }
-    ],
-    "qc": [],
-    "jobs": [],
-    "track": [],
-    "changes": [
-      { "id": "ndemo0001", "data": { "name": "Library tab", "text": "Make the cards bigger.", "reply": "Cards are a third bigger.", "state": "Live in 0.29.0", "at": "2026-12-20T09:00:00Z", "approvedAt": "2026-12-20T10:00:00Z", "where": "Library" } }
-    ],
-    "releases": [],
-    "notes": []
-  },
-  "deploy": { "deployments": [{ "state": "READY", "created": 1798117867459, "meta": { "githubCommitSha": "df65fb3a1bcc186e0585057d2366846b2478c3f1", "githubCommitMessage": "v0.29.0: demo release" } }] },
-  "answer": { "name": "Demo", "end": 10, "scenes": [{ "start": 0, "on": "face" }, { "start": 4, "on": "page", "graphic": { "kind": "text", "words": [{ "text": "Hello", "at": 4.2 }] } }, { "start": 7, "on": "face" }], "sounds": [], "quiet": [] }
+ "db": {
+  "templates": [
+   {
+    "id": "TPL_DEMO1",
+    "data": {
+     "code": "DEMO1",
+     "name": "Demo look · big titles",
+     "title": "A demo video",
+     "series": "Demo",
+     "aspect": "9:16",
+     "approvedAt": "2026-12-01T10:00:00Z",
+     "status": "locked",
+     "reuse": "Any talking-head short",
+     "look": {
+      "summary": "Dark studio, one accent colour.",
+      "palette": [
+       "#090b0e",
+       "#dbff4f"
+      ],
+      "fonts": [
+       "Manrope"
+      ],
+      "captions": "Two words at a time",
+      "layouts": "Full, split",
+      "motion": "Soft push-ins",
+      "audio": "Quiet whooshes"
+     },
+     "rules": [
+      "Keep: titles on the hook only"
+     ],
+     "avoid": [
+      "Text over the face"
+     ],
+     "files": {
+      "final": "demo_final.mp4"
+     }
+    }
+   }
+  ],
+  "qc": [],
+  "jobs": [],
+  "track": [],
+  "changes": [
+   {
+    "id": "ndemo0001",
+    "data": {
+     "name": "Library tab",
+     "text": "Make the cards bigger.",
+     "reply": "Cards are a third bigger.",
+     "state": "Live in 0.29.0",
+     "at": "2026-12-20T09:00:00Z",
+     "approvedAt": "2026-12-20T10:00:00Z",
+     "where": "Library"
+    }
+   }
+  ],
+  "releases": [],
+  "notes": [
+   {
+    "id": "ndemo0002",
+    "data": {
+     "id": "ndemo0002",
+     "kind": "Button",
+     "name": "Export",
+     "where": "Editor",
+     "text": "Make it bigger.",
+     "css": "",
+     "was": "",
+     "words": "",
+     "version": "0.29.1",
+     "at": "2026-12-25T09:29:00.000Z",
+     "type": "look",
+     "status": "sent",
+     "request": "CR-261225-DM1",
+     "sentAt": "2026-12-25T09:30:00.000Z"
+    }
+   },
+   {
+    "id": "ndemo0003",
+    "data": {
+     "id": "ndemo0003",
+     "kind": "Tab",
+     "name": "Library",
+     "where": "Library",
+     "text": "Show the newest looks first.",
+     "css": "",
+     "was": "",
+     "words": "",
+     "version": "0.29.1",
+     "at": "2026-12-25T09:39:00.000Z",
+     "type": "works",
+     "status": "sent",
+     "request": "CR-261225-DM2",
+     "sentAt": "2026-12-25T09:40:00.000Z"
+    }
+   }
+  ],
+  "requests": [
+   {
+    "id": "CR-261225-DM1",
+    "data": {
+     "createdAt": "2026-12-25T09:30:00.000Z",
+     "mirror": {
+      "version": "0.29.1",
+      "commit": "272a297"
+     },
+     "notes": [
+      {
+       "id": "ndemo0002",
+       "kind": "Button",
+       "name": "Export",
+       "where": "Editor",
+       "text": "Make it bigger."
+      }
+     ],
+     "ask": "",
+     "askAt": "2026-12-25T09:30:00.000Z",
+     "askText": "",
+     "state": "ready",
+     "owner": "demo task",
+     "branch": "claude/cr-261225-dm1",
+     "pr": {
+      "number": 0,
+      "url": "https://example.test/pull"
+     },
+     "testUrl": "https://example.test/editor",
+     "summary": "The Export button is a third bigger.",
+     "replies": {
+      "ndemo0002": "Made the button a third bigger."
+     },
+     "checks": {
+      "tests": "606 of 606 passed",
+      "typecheck": "passed",
+      "build": "passed"
+     },
+     "merged": null,
+     "error": ""
+    }
+   },
+   {
+    "id": "CR-261225-DM2",
+    "data": {
+     "createdAt": "2026-12-25T09:40:00.000Z",
+     "mirror": {
+      "version": "0.29.1",
+      "commit": "272a297"
+     },
+     "notes": [
+      {
+       "id": "ndemo0003",
+       "kind": "Tab",
+       "name": "Library",
+       "where": "Library",
+       "text": "Show the newest looks first."
+      }
+     ],
+     "ask": "",
+     "askAt": "2026-12-25T09:40:00.000Z",
+     "askText": "",
+     "state": "working",
+     "owner": "demo task"
+    }
+   }
+  ],
+  "events": [
+   {
+    "id": "edemo1",
+    "data": {
+     "at": "2026-12-25T09:30:00.000Z",
+     "request": "CR-261225-DM1",
+     "kind": "sent",
+     "text": "You sent 1 change.",
+     "by": "page"
+    }
+   },
+   {
+    "id": "edemo2",
+    "data": {
+     "at": "2026-12-25T09:36:00.000Z",
+     "request": "CR-261225-DM1",
+     "kind": "ready",
+     "text": "Ready to check: 606 of 606 tests passed, pull request opened.",
+     "by": "task"
+    }
+   }
+  ]
+ },
+ "deploy": {
+  "deployments": [
+   {
+    "state": "READY",
+    "created": 1798117867459,
+    "meta": {
+     "githubCommitSha": "df65fb3a1bcc186e0585057d2366846b2478c3f1",
+     "githubCommitMessage": "v0.29.0: demo release"
+    }
+   }
+  ]
+ },
+ "answer": {
+  "name": "Demo",
+  "end": 10,
+  "scenes": [
+   {
+    "start": 0,
+    "on": "face"
+   },
+   {
+    "start": 4,
+    "on": "page",
+    "graphic": {
+     "kind": "text",
+     "words": [
+      {
+       "text": "Hello",
+       "at": 4.2
+      }
+     ]
+    }
+   },
+   {
+    "start": 7,
+    "on": "face"
+   }
+  ],
+  "sounds": [],
+  "quiet": []
+ }
 }

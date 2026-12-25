@@ -81,6 +81,9 @@ test('oldFlowReset: a note the old flow left half way goes back to "To send"', (
   assert.equal(oldFlowReset({ status: 'approved' })?.status, undefined);
   assert.match(String((oldFlowReset({ status: 'sent', id: 'n1' }) as { reply?: string }).reply), /old page/);
   for (const keep of [{ status: 'answered' }, { status: 'approved', told: true }, { status: 'approved', release: 'r1' }, { status: 'sent', request: 'CR-1' }, {}]) assert.equal(oldFlowReset(keep), null);
+  // a note sent since requests exist carries the time it was sent, also when it went to Claude on the owner's computer
+  assert.equal(oldFlowReset({ status: 'sent', sentAt: '2026-12-26T08:00:00.000Z' }), null);
+  assert.equal(oldFlowReset({ status: 'done', sentAt: '2026-12-26T08:00:00.000Z' }), null);
 });
 
 test('triggerText and eventFor: what the task is started with, and what Updates will list', () => {

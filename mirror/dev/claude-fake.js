@@ -55,6 +55,8 @@
     mcp: {
       callTool: async (server, tool, args) => {
         rec('task', { server, tool, args });
+        // seed.failTools names tools that fail here, to try the page when a task cannot be started
+        if ((seed.failTools ?? []).includes(tool)) throw Object.assign(new Error('tool failed'), { code: 'tool_error' });
         return { payload: tool === 'list_deployments' ? (seed.deploy ?? { deployments: [] }) : {} };
       },
     },

@@ -120,10 +120,11 @@ const OLD_WAY = 'This was sent the old way, and its change was only ever in the 
 
 /**
  * A note that the old flow left half way (sent, changed in the old mirror, or approved there) has no change in the
- * source code. It goes back to "To send", with one line that says why. null: the note stays as it is.
+ * source code. It goes back to "To send", with one line that says why. null: the note stays as it is. A note sent
+ * since requests exist carries `sentAt`, whichever way it went, and is never one of these.
  */
-export function oldFlowReset<T extends { status?: string; request?: string; release?: string; told?: boolean }>(note: T): T | null {
-  if (note.request || note.release || note.told) return null;
+export function oldFlowReset<T extends { status?: string; request?: string; release?: string; told?: boolean; sentAt?: string }>(note: T): T | null {
+  if (note.request || note.release || note.told || note.sentAt) return null;
   if (note.status !== 'sent' && note.status !== 'done' && note.status !== 'approved') return null;
   const out = { ...note, reply: OLD_WAY };
   delete out.status;

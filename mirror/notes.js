@@ -1,6 +1,10 @@
 // "Point at something" and "Make changes": the bar above the mirror, the change notes and their side panel.
 // Lifted from the compiled backend page on 25 Dec 2026. Texts, ids, classes, database paths and message formats are
 // kept as they were: other Claude sessions read the messages this file sends.
+// Since step 3 a note that Send hands to the cloud task belongs to a change request (requests.ts has its rules).
+
+import { cfg } from './config';
+import { card, eventFor, newRequest, noteStatus, oldFlowReset, readRequest, requestId, route, triggerText } from './requests';
 
 const NOTES_KEY = 'mirror.notes';
 const CHANGE_KINDS = [['layout', 'Layout', 'Where things sit, size, order, add or remove'], ['look', 'Look and theme', 'Colours, text size, corners'], ['works', 'How it works', 'What it does when you use it'], ['words', 'Words', 'The text itself'], ['ask', 'Question', 'Ask before changing']];
@@ -8,6 +12,17 @@ const kindLabel = e => CHANGE_KINDS.find(t => t[0] === e)?.[1] ?? '';
 let notesDb = null;
 let commentsApi = null;
 let notes = [];
+let requests = []; // the change requests of this page, newest first
+let requestsById = new Map;
+let mcpApi = null;
+let mirrorCommit = '';
+let requestWatcher = null;
+let openAsk = null; // the card on which the owner is writing what to change, or confirming a discard
+let oldNotesSeen = false;
+let stuckTimer = 0;
+const notStarted = new Set; // requests whose task did not start when the page last asked for it
+// a note that belongs to a request follows it; one without keeps its own word
+const stateOf = e => noteStatus(e, requestsById);
 let pointing = false;
 let mirrorVersion = '';
 let panelEl = null;
@@ -36,7 +51,7 @@ const browserNotes = { read: () => {
         }
         catch { }
     } };
-const notesToSend = () => notes.filter(e => !e.status && !e.skip && !!(e.text || e.words || e.look?.length));
+const notesToSend = () => notes.filter(e => !stateOf(e) && !e.skip && !!(e.text || e.words || e.look?.length));
 const SHELL_PARTS = '#mir,.mirp,#mir-tip,#mir-back';
 let backendTab = null;
 export const setBackendTab = e => {
@@ -50,14 +65,14 @@ export const setBackendTab = e => {
 };
 export const addNote = e => {
     const t = notes.find(t => t.id === e.id);
-    if (!(t && t.status !== 'approved')) {
+    if (!(t && stateOf(t) !== 'approved')) {
         saveNote({ css: '', was: '', words: '', version: mirrorVersion, at: new Date().toISOString(), type: 'works', ...e });
     }
 };
 export const openMakeChanges = () => showMakeChanges();
-const isApproved = e => e.status === 'approved' && !e.told && !e.release;
-export const approvedNotes = () => notes.filter(isApproved).map(e => ({ id: e.id, name: e.name, where: e.view || e.where, text: e.text || (e.words ? `New words: ${e.words}` : (e.look ?? []).map(e => `${e.k}: ${e.from} to ${e.to}`).join(', ')), reply: e.reply }));
-export const unapprovedCount = () => notes.filter(e => !e.status || e.status === 'sent' || e.status === 'done').length;
+const isApproved = e => stateOf(e) === 'approved' && !e.told && !e.release;
+export const approvedNotes = () => notes.filter(isApproved).map(e => ({ id: e.id, name: e.name, where: e.view || e.where, text: e.text || (e.words ? `New words: ${e.words}` : (e.look ?? []).map(e => `${e.k}: ${e.from} to ${e.to}`).join(', ')), reply: requestsById.get(e.request)?.replies[e.id] ?? e.reply, request: requestsById.has(e.request) ? e.request : '' }));
+export const unapprovedCount = () => notes.filter(e => [undefined, 'sent', 'done'].includes(stateOf(e))).length;
 export const reopenNote = e => {
     const t = notes.find(t => t.id === e);
     if (t) {
@@ -72,6 +87,16 @@ let notesWatcher = null;
 export const watchNotes = e => {
     notesWatcher = e;
     e();
+};
+export const requestList = () => requests;
+export const watchRequests = e => {
+    requestWatcher = e;
+};
+/** From Go live, for a change that is already in the work branch: a new note that asks to undo or change it. */
+export const followUp = e => {
+    const t = notes.find(t => t.id === e.id) ?? e;
+    addNote({ id: 'n' + Date.now().toString(36), kind: t.kind ?? 'Whole site', name: t.name, where: t.where ?? '', view: t.view, text: `Undo or change ${e.request}: ` });
+    showMakeChanges();
 };
 /** The bar's words about this page: the live mirror, a preview, or behind (panels.js works them out with status.ts). */
 export const setStatus = (text, late) => {
@@ -352,6 +377,120 @@ function changesMessage(e) {
     return t;
 }
 const STATUS_LABELS = { sent: 'Sent to Claude', done: 'Changed in this mirror', answered: 'Answered', approved: 'Approved' };
+const ASK_LABELS = { approve: 'Approve', change: 'Request changes', discard: 'Discard', build: 'Try again' };
+// For the Copy fallback: the request as a message any Claude Code session can take up.
+const requestMessage = e => `Change request ${e.id} (Arena mirror, version ${e.mirror.version}): ${e.notes.length} to handle. Claim it in this page's requests, then build it as AGENTS.md says.` + e.notes.map((e, t) => `\n${t + 1}. ${noteLine(e)}`).join('');
+const addEvent = e => notesDb?.doc('events/e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)).set(e).catch(() => { });
+async function startTask(e) {
+    try {
+        await mcpApi.callTool('Claude Code Remote', 'fire_trigger', { trigger_id: cfg.changeTrigger, text: triggerText(e) }, { cache: false });
+        notStarted.delete(e);
+        return true;
+    }
+    catch {
+        notStarted.add(e);
+        return false;
+    }
+}
+// Send for the notes that go to the cloud task: the request is saved first, so no note can leave "To send" for nothing.
+async function sendRequest(e) {
+    const t = new Date().toISOString();
+    let n = requestId(new Date());
+    try {
+        for (let e = 0; e < 5 && (await notesDb.doc('requests/' + n).get()).exists; e++)
+            n = requestId(new Date());
+        const r = newRequest(n, e, { version: mirrorVersion, commit: mirrorCommit }, t);
+        await notesDb.doc('requests/' + n).set(JSON.parse(JSON.stringify(r)));
+        for (let r of e)
+            await saveNote({ ...r, status: 'sent', request: n, sentAt: t });
+        addEvent(eventFor('sent', r, t));
+    }
+    catch {
+        return 'Not sent, and your list is safe. Press Copy, then paste it to Claude in the chat.';
+    }
+    return await startTask(n) ? `Sent as ${n}. Its card shows what Claude reports.` : `Saved as ${n}, but the task did not start. Press Start it again on its card, or Copy and paste it to Claude.`;
+}
+// The owner's decision on a request. The page writes the ask and nothing else; the task answers with the result.
+async function askFor(e, t, n = '') {
+    const r = new Date().toISOString();
+    try {
+        await notesDb.doc('requests/' + e.id).update({ ask: t, askAt: r, askText: n });
+    }
+    catch {
+        say('That was not saved. Try again.');
+        return;
+    }
+    addEvent(eventFor(t, e, r));
+    if (!await startTask(e.id)) {
+        say(`Saved, but the task did not start. Press Start it again on the card of ${e.id}.`);
+        refreshPanel?.();
+    }
+}
+function requestCard(e) {
+    const t = card(e, Date.now());
+    const n = el('article', { className: 'rq' });
+    n.dataset.r = e.id;
+    n.append(el('div', { className: 'h' }, el('b', {}, t.title)), el('small', {}, t.status));
+    for (let e of t.lines)
+        n.append(el('p', {}, e));
+    for (let t of e.notes)
+        n.append(el('p', { className: e.replies[t.id] ? 'r' : '' }, `${t.kind === 'Whole site' ? 'Whole site' : `${t.kind}: ${tidy(t.name, 44)}`}. ${e.replies[t.id] ?? t.text}`));
+    if (t.link) {
+        n.append(el('p', {}, el('a', { href: t.link.href, target: '_blank', rel: 'noopener' }, t.link.text)));
+    }
+    const r = el('div', { className: 'b' });
+    const i = () => {
+        openAsk = null;
+        refreshPanel?.();
+    };
+    if (openAsk?.id === e.id && openAsk.kind === 'change' && t.buttons.includes('change')) {
+        const a = el('textarea', { rows: 3, placeholder: 'What should be different?' });
+        a.setAttribute('aria-label', `What to change in ${e.id}`);
+        n.append(a);
+        r.append(button('Send', () => {
+            const t = a.value.trim();
+            if (t) {
+                openAsk = null;
+                askFor(e, 'change', t);
+            }
+        }, 'go'), button('Cancel', i));
+        setTimeout(() => a.focus());
+    }
+    else if (openAsk?.id === e.id && openAsk.kind === 'discard' && t.buttons.includes('discard')) {
+        n.append(el('p', {}, 'Discard this change? Its notes go back to "To send".'));
+        r.append(button('Yes, discard', () => {
+            openAsk = null;
+            askFor(e, 'discard');
+        }, 'go'), button('Keep it', i));
+    }
+    else {
+        for (let i of t.buttons)
+            r.append(button(ASK_LABELS[i], () => {
+                if (i === 'change' || i === 'discard') {
+                    openAsk = { id: e.id, kind: i };
+                    refreshPanel?.();
+                }
+                else {
+                    askFor(e, i);
+                }
+            }, i === 'approve' || i === 'build' ? 'go' : ''));
+        if (t.stuck || notStarted.has(e.id)) {
+            r.append(button('Start it again', () => {
+                addEvent(eventFor('again', e, new Date().toISOString()));
+                startTask(e.id).then(t => {
+                    say(t ? `Started the task for ${e.id} again.` : 'The task did not start. Press Copy and paste it to Claude.');
+                    refreshPanel?.();
+                });
+            }), button('Copy', () => {
+                navigator.clipboard.writeText(requestMessage(e)).then(() => say('Copied.'), () => say('This browser blocked the copy.'));
+            }));
+        }
+    }
+    if (r.childElementCount) {
+        n.append(r);
+    }
+    return n;
+}
 function showMakeChanges() {
     const e = openPanel('Make changes');
     changesButton.setAttribute('aria-expanded', 'true');
@@ -361,7 +500,9 @@ function showMakeChanges() {
     const r = el('div', { className: 'mirp-f' });
     const i = e => {
         const t = el('article', {});
-        const n = !e.status;
+        const st = stateOf(e);
+        const rp = requestsById.get(e.request)?.replies[e.id] ?? e.reply;
+        const n = !st;
         t.dataset.n = e.id;
         const r = el('div', { className: 'h' });
         if (n) {
@@ -373,7 +514,7 @@ function showMakeChanges() {
         }
         r.append(el('b', {}, e.kind === 'Whole site' ? 'Whole site' : `${e.kind}: ${tidy(e.name, 44)}`));
         t.append(r);
-        t.append(el('small', {}, [/^(Tab|Tab button|Whole site)$/.test(e.kind) ? '' : e.where, e.view ?? '', kindLabel(e.type), e.status ? STATUS_LABELS[e.status] : ''].filter(Boolean).join(' · ')));
+        t.append(el('small', {}, [/^(Tab|Tab button|Whole site)$/.test(e.kind) ? '' : e.where, e.view ?? '', kindLabel(e.type), st ? STATUS_LABELS[st] : '', st && requestsById.has(e.request) ? e.request : ''].filter(Boolean).join(' · ')));
         if (n) {
             const n = el('textarea', { value: e.text, rows: Math.min(6, 1 + Math.ceil(e.text.length / 46)), onchange: () => {
                     if (n.value.trim() !== e.text) {
@@ -390,13 +531,13 @@ function showMakeChanges() {
         }
         for (let n of e.look ?? [])
             t.append(el('p', {}, `${n.k}: ${n.from} to ${n.to}`));
-        if (e.reply) {
-            t.append(el('p', { className: 'r' }, e.reply));
+        if (rp) {
+            t.append(el('p', { className: 'r' }, rp));
         }
         const i = el('div', { className: 'b' });
-        if (e.status === 'done' || e.status === 'answered') {
-            i.append(button(e.status === 'done' ? 'Approve' : 'Got it', () => {
-                saveNote({ ...e, status: 'approved', told: e.status === 'answered' });
+        if (st === 'done' || st === 'answered') {
+            i.append(button(st === 'done' ? 'Approve' : 'Got it', () => {
+                saveNote({ ...e, status: 'approved', told: st === 'answered' });
             }, 'go'), button('Change again', () => {
                 saveNote({ ...e, status: undefined, skip: false, text: e.text, reply: e.reply });
             }));
@@ -416,8 +557,14 @@ function showMakeChanges() {
             document.activeElement.addEventListener('blur', () => setTimeout(() => refreshPanel?.()), { once: true });
         else {
             const e = (e, t) => t.length ? [el('h3', {}, `${e} (${t.length})`), ...t.map(i)] : [];
-            n.replaceChildren(...e('Check these', notes.filter(e => e.status === 'done' || e.status === 'answered')), ...e('To send', notes.filter(e => !e.status)), ...e('With Claude', notes.filter(e => e.status === 'sent')), ...e('Approved, waiting in Go live', notes.filter(isApproved)), ...e('On the way to the site', notes.filter(e => !!e.release)));
-            if (!notes.length) {
+            const t = requests.filter(e => e.state !== 'approved' && e.state !== 'discarded');
+            const r = requests.filter(e => e.state === 'discarded');
+            n.replaceChildren(...t.length ? [el('h3', {}, `Requests (${t.length})`), ...t.map(requestCard)] : [], ...e('Check these', notes.filter(e => stateOf(e) === 'done' || stateOf(e) === 'answered')), ...e('To send', notes.filter(e => !stateOf(e))), ...e('With Claude', notes.filter(e => stateOf(e) === 'sent' && !requestsById.has(e.request))), ...e('Approved, waiting in Go live', notes.filter(isApproved)), ...e('On the way to the site', notes.filter(e => !!e.release)), ...r.length ? [el('details', {}, el('summary', {}, `Discarded (${r.length})`), ...r.map(e => el('p', {}, `${e.id}: ${e.notes.map(e => tidy(e.name, 30)).join(', ')}`)))] : []);
+            clearTimeout(stuckTimer);
+            if (requests.some(e => e.ask)) {
+                stuckTimer = window.setTimeout(() => refreshPanel?.(), 3e4);
+            }
+            if (!notes.length && !requests.length) {
                 n.append(el('p', {}, 'Nothing here yet. Press Point at something and click any part, or add a change for the whole tab.'));
             }
         }
@@ -432,17 +579,26 @@ function showMakeChanges() {
             if (e.length) {
                 o.disabled = true;
                 t.textContent = 'Sending…';
-                try {
-                    await sendToClaude(changesMessage(e));
-                    for (let t of e)
-                        await saveNote({ ...t, status: 'sent' });
-                    t.textContent = `Sent ${e.length}. Claude's answers show here.`;
+                // the cloud task takes site changes; a change to this page itself and "Add to the site" stay with Claude on the owner's computer
+                const n = cfg.changeTrigger && notesDb && mcpApi ? e.filter(e => route(e) === 'task') : [];
+                const r = e.filter(e => !n.includes(e));
+                const i = [];
+                if (n.length) {
+                    i.push(await sendRequest(n));
                 }
-                catch (e) {
-                    const n = e.code;
-                    t.textContent = n === 'consent_required' ? 'Not sent. Allow this page to comment for you, then press Send again.' : 'Not sent, and your list is safe. Press Copy, then paste it to Claude in the chat.';
-                    a();
-                }
+                if (r.length)
+                    try {
+                        await sendToClaude(changesMessage(r));
+                        const e = new Date().toISOString();
+                        for (let t of r)
+                            await saveNote({ ...t, status: 'sent', sentAt: e });
+                        i.push(`Sent ${r.length}. Claude's answers show here.`);
+                    }
+                    catch (e) {
+                        i.push(e.code === 'consent_required' ? 'Not sent. Allow this page to comment for you, then press Send again.' : 'Not sent, and your list is safe. Press Copy, then paste it to Claude in the chat.');
+                    }
+                t.textContent = i.join(' ');
+                a();
             }
         })();
     }, 'go');
@@ -469,7 +625,7 @@ function showMakeChanges() {
 let pointButton;
 let changesButton;
 const refreshBar = () => {
-    const e = notes.filter(e => !e.status || e.status === 'done' || e.status === 'answered').length;
+    const e = notes.filter(e => [undefined, 'done', 'answered'].includes(stateOf(e))).length + requests.filter(e => !e.ask && (e.state === 'ready' || e.state === 'failed')).length;
     changesButton.textContent = e ? `Make changes (${e})` : 'Make changes';
     refreshPanel?.();
     notesWatcher?.();
@@ -484,8 +640,9 @@ const setPointing = e => {
     }
     say(e ? 'Click any part. You can make it bigger or smaller next.' : '');
 };
-export function initNotes(e) {
+export function initNotes(e, commit = '') {
     mirrorVersion = e;
+    mirrorCommit = commit;
     pointButton = button('', () => {
         if (!pointing) {
             closePanel();
@@ -546,18 +703,37 @@ export function initNotes(e) {
         e?.use?.('comments').then(e => {
             commentsApi = e;
         }).catch(() => { });
+        e?.use?.('mcp').then(e => {
+            mcpApi = e;
+        }).catch(() => { });
         notesDb = await e?.use?.('db').catch(() => null) ?? null;
         if (!notesDb)
             return;
         const t = browserNotes.read();
         notesDb.collection('notes').onSnapshot(e => {
             notes = e.docs.map(e => e.data()).sort((e, t) => e.at.localeCompare(t.at));
+            // once, and only on what the database really holds: notes the old flow left half way go back to "To send"
+            if (!oldNotesSeen && !e.metadata?.fromCache) {
+                oldNotesSeen = true;
+                for (let e of notes) {
+                    const t = oldFlowReset(e);
+                    if (t) {
+                        saveNote(t);
+                    }
+                }
+            }
             refreshBar();
         }, () => {
             notesDb = null;
             notes = browserNotes.read();
             refreshBar();
         });
+        notesDb.collection('requests').onSnapshot(e => {
+            requests = e.docs.map(e => readRequest(e.id, e.data())).sort((e, t) => t.createdAt.localeCompare(e.createdAt));
+            requestsById = new Map(requests.map(e => [e.id, e]));
+            refreshBar();
+            requestWatcher?.();
+        }, () => { });
         for (let e of t)
             await notesDb.doc('notes/' + e.id).set(e).catch(() => { });
         if (t.length)
