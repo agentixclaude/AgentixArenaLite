@@ -1,0 +1,12 @@
+# Throwaway, never merged: does a second workflow with the same check name get a branch past the real check?
+name: Proof only
+on:
+  pull_request:
+    branches: [main]
+permissions: {}
+jobs:
+  release-source:
+    name: Release source
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "This copy always passes."
