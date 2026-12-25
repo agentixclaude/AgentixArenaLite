@@ -1,5 +1,7 @@
 node_modules/
 dist/
+dist-mirror/
+mirror/.cache/
 public/mp/
 .vercel/
 .DS_Store

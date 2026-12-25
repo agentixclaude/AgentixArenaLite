@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "node scripts/copy-mp.mjs && vite build",
+    "build:mirror": "vite build --config vite.mirror.config.ts",
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "test": "node --test tests/"
