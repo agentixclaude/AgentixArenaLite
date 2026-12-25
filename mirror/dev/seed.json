@@ -1,0 +1,17 @@
+{
+  "db": {
+    "templates": [
+      { "id": "TPL_DEMO1", "data": { "code": "DEMO1", "name": "Demo look · big titles", "title": "A demo video", "series": "Demo", "aspect": "9:16", "approvedAt": "2026-12-01T10:00:00Z", "status": "locked", "reuse": "Any talking-head short", "look": { "summary": "Dark studio, one accent colour.", "palette": ["#090b0e", "#dbff4f"], "fonts": ["Manrope"], "captions": "Two words at a time", "layouts": "Full, split", "motion": "Soft push-ins", "audio": "Quiet whooshes" }, "rules": ["Keep: titles on the hook only"], "avoid": ["Text over the face"], "files": { "final": "demo_final.mp4" } } }
+    ],
+    "qc": [],
+    "jobs": [],
+    "track": [],
+    "changes": [
+      { "id": "ndemo0001", "data": { "name": "Library tab", "text": "Make the cards bigger.", "reply": "Cards are a third bigger.", "state": "Live in 0.29.0", "at": "2026-12-20T09:00:00Z", "approvedAt": "2026-12-20T10:00:00Z", "where": "Library" } }
+    ],
+    "releases": [],
+    "notes": []
+  },
+  "deploy": { "deployments": [{ "state": "READY", "created": 1798117867459, "meta": { "githubCommitMessage": "v0.29.0: demo release" } }] },
+  "answer": { "name": "Demo", "end": 10, "scenes": [{ "start": 0, "on": "face" }, { "start": 4, "on": "page", "graphic": { "kind": "text", "words": [{ "text": "Hello", "at": 4.2 }] } }, { "start": 7, "on": "face" }], "sounds": [], "quiet": [] }
+}
