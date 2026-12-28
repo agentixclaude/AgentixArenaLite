@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { send, ask, again, sendByComment, type Flow } from '../mirror/requestflow.ts';
+import { send, ask, again, sendByComment, startReason, type Flow } from '../mirror/requestflow.ts';
 import { readRequest, type Request } from '../mirror/requests.ts';
 
 const at = new Date('2026-12-25T10:00:00Z');
@@ -30,7 +30,7 @@ test('send: the request is saved before any note changes, then the event, then t
   const out = await send(p.flow, [note('n1'), note('n2')]);
   const id = out.id;
   assert.match(id, /^CR-261225-[A-HJ-NP-Z2-9]{3}$/);
-  assert.deepEqual(p.log, ['get requests/' + id, 'set requests/' + id, 'note n1', 'note n2', 'set events/E', 'fire Agentix_Arena: change ' + id]);
+  assert.deepEqual(p.log, ['get requests/' + id, 'set requests/' + id, 'note n1', 'note n2', 'set events/E', 'fire Agentix_Arena: change ' + id, 'set events/E']);
   assert.deepEqual([out.started, out.request?.state, out.request?.ask, out.request?.notes.map((n) => n.id)], [true, 'queued', 'build', ['n1', 'n2']]);
   assert.deepEqual(p.saved.map((n) => [n.id, n.status, n.request, n.sentAt, n.text]), [['n1', 'sent', id, at.toISOString(), 'Make it bigger'], ['n2', 'sent', id, at.toISOString(), 'Make it bigger']]);
   assert.deepEqual(p.writes[0].mirror, { version: '0.29.1', commit: '272a297' });
@@ -70,7 +70,7 @@ test('send: a task that does not start leaves the request saved', async () => {
 test('ask: the page writes the ask and nothing else, then starts the task', async () => {
   const p = page();
   const out = await ask(p.flow, ready(), 'change', 'Make it blue');
-  assert.deepEqual(p.log, ['update requests/CR-261225-AAA', 'set events/E', 'fire Agentix_Arena: change CR-261225-AAA']);
+  assert.deepEqual(p.log, ['update requests/CR-261225-AAA', 'set events/E', 'fire Agentix_Arena: change CR-261225-AAA', 'set events/E']);
   assert.deepEqual(p.writes[0], { path: 'requests/CR-261225-AAA', ask: 'change', askAt: at.toISOString(), askText: 'Make it blue' });
   assert.deepEqual([out.did, out.request?.ask, out.request?.askText, out.request?.state], ['started', 'change', 'Make it blue', 'ready']);
 });
@@ -100,14 +100,14 @@ test('ask: an ask that was not saved starts nothing, and one whose task does not
   assert.deepEqual([out.did, out.request?.ask], ['unstarted', 'approve']);
 });
 
-test('again: the event is written only when the task really started', async () => {
+test('again: "started again" is written only when the task really started', async () => {
   const waiting = { ...ready(), ask: 'build' as const };
   const p = page();
   assert.equal(await again(p.flow, waiting), 'started');
-  assert.deepEqual(p.log, ['fire Agentix_Arena: change CR-261225-AAA', 'set events/E']);
+  assert.deepEqual(p.log, ['fire Agentix_Arena: change CR-261225-AAA', 'set events/E', 'set events/E']);
   const q = page({ failFire: true });
   assert.equal(await again(q.flow, waiting), 'unstarted');
-  assert.deepEqual(q.log, ['fire Agentix_Arena: change CR-261225-AAA']);
+  assert.deepEqual(q.log, ['fire Agentix_Arena: change CR-261225-AAA', 'set events/E']); // only the line that says why
 });
 
 test('sendByComment: the comment goes first, and a note sent this way no longer names an old request', async () => {
@@ -142,4 +142,32 @@ test('send: a second Send while the first is still saving does nothing', async (
   assert.equal(p.log.filter((l) => l.startsWith('set requests/')).length, 1);
   assert.equal(p.log.filter((l) => l.startsWith('fire')).length, 1);
   assert.equal(!!(await send(page().flow, [note('n2')])).request, true); // and Send is free again afterwards
+});
+
+test('a start that fails says why: in Updates and to the page', async () => {
+  const p = page(), heard: string[][] = [];
+  p.flow.failed = (id, why) => { heard.push([id, why]); };
+  p.flow.fire = async () => { throw Object.assign(new Error('Ask the owner'), { code: 'consent_required' }); };
+  assert.equal((await ask(p.flow, ready(), 'approve')).did, 'unstarted');
+  assert.deepEqual(heard, [['CR-261225-AAA', 'consent_required: Ask the owner']]);
+  assert.deepEqual(p.writes.at(-1)?.text, 'The cloud task did not start. Reason: consent_required: Ask the owner');
+});
+
+test('an answer that reports an error is not a start, and the answer to a start is kept short', async () => {
+  const p = page();
+  p.flow.fire = async () => ({ isError: true, content: [{ type: 'text', text: 'no such trigger' }] });
+  assert.equal((await ask(p.flow, ready(), 'approve')).did, 'unstarted');
+  assert.match(String(p.writes.at(-1)?.text), /no such trigger/);
+  const q = page();
+  q.flow.fire = async () => ({ payload: 'x'.repeat(5000) });
+  assert.equal((await ask(q.flow, ready(), 'approve')).did, 'started');
+  assert.equal(String(q.writes.at(-1)?.answer).length, 300);
+});
+
+test('startReason: something to read whatever was thrown', () => {
+  assert.equal(startReason(new Error('tool failed')), 'tool failed');
+  assert.equal(startReason({ code: 'timeout' }), 'timeout');
+  assert.equal(startReason('plain words'), 'plain words');
+  assert.equal(startReason(undefined), 'no reason given');
+  assert.equal(startReason(new Error('y'.repeat(900))).length, 300);
 });
