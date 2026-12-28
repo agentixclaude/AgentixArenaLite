@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { listProjects, deleteProject, removeVideo, storageInfo, listFolders, saveFolder, deleteFolder, moveProject, trashProject, restoreProject, purgeDue, type ProjectMeta, type Folder } from '../lib/db';
-import { inView, forgetText, TRASH_DAYS_MS, type ProjectTab } from '../lib/folders';
+import { inView, forgetText, thumbRatio, TRASH_DAYS_MS, type ProjectTab } from '../lib/folders';
 import { renders } from '../lib/renderqueue';
 import { useBatchReady } from './BatchList';
 import { packById } from '../lib/packs';
@@ -124,7 +124,7 @@ export default function Projects({ onOpen, onChange, onNew, toast, onClose }: { 
                   const daysLeft = inTrash ? Math.max(0, Math.ceil((p.trashedAt! + TRASH_DAYS_MS - Date.now()) / 86_400_000)) : 0;
                   return (
                     <div key={p.id} className="pcard">
-                      <div className="pthumb" style={{ backgroundImage: p.thumb ? `url(${p.thumb})` : undefined, cursor: inTrash ? 'default' : undefined }} onClick={inTrash ? undefined : () => onOpen(p.id)}>
+                      <div className="pthumb" style={{ aspectRatio: thumbRatio(p.aspect), backgroundImage: p.thumb ? `url(${p.thumb})` : undefined, cursor: inTrash ? 'default' : undefined }} onClick={inTrash ? undefined : () => onOpen(p.id)}>
                         <span className="pbadge">{fmt(p.srcDur)} · {p.aspect}</span>
                         {!p.hasVideo && <span className="pbadge warn">video removed</span>}
                       </div>

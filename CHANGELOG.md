@@ -2,6 +2,11 @@
 
 Every change is listed here. More → What's new shows customers only what they can use.
 
+## 0.29.3 · 28 Dec 2026
+
+- Project cards: the picture takes the project's own aspect ratio (9:16, 4:5, 1:1 or 16:9) in place of one wide shape for all (`thumbRatio` in src/lib/folders.ts). First change built through a change request
+- The check Release source runs on `pull_request`. GitHub blocks `pull_request_target` on public repositories, so the check added in 0.29.2 never started
+
 ## 0.29.2 · 25 Dec 2026
 
 - Nothing new for customers

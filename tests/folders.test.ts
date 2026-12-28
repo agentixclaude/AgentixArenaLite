@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { purgeDue, projectTab, TRASH_DAYS_MS, forgetText, inView, mustClose } from '../src/lib/folders.ts';
+import { purgeDue, projectTab, TRASH_DAYS_MS, forgetText, inView, mustClose, thumbRatio } from '../src/lib/folders.ts';
 import type { ProjectMeta } from '../src/lib/db.ts';
 
 const DAY = 86_400_000;
@@ -73,4 +73,15 @@ test('freeNext: a batch save never picks another project to clear; a normal save
   assert.equal(freeNext({ keepOthers: true }, list, 'x'), 'stop');
   assert.equal(freeNext({ keepOthers: true }, [], 'x'), 'stop', 'nothing to clear: still no save without its video');
   assert.equal((freeNext({}, list, 'x') as ProjectMeta).id, 'old');
+});
+
+test('a project card takes the shape of its project', () => {
+  assert.equal(thumbRatio('9:16'), '9 / 16');
+  assert.equal(thumbRatio('4:5'), '4 / 5');
+  assert.equal(thumbRatio('1:1'), '1 / 1');
+  assert.equal(thumbRatio('16:9'), '16 / 9');
+});
+
+test('a project with no known shape keeps the default card shape', () => {
+  for (const a of [undefined, null, '', 'wide', '0:9', '16:9; color: red', 916]) assert.equal(thumbRatio(a), undefined);
 });

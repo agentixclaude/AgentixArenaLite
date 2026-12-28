@@ -159,10 +159,11 @@ may not delete branches.
 the session that makes a release. Three things stand in its way:
 1. Its instructions: never `main`, never a release.
 2. A new required check on pull requests into `main`: the branch being merged must be the work branch. A request's
-   own branch then cannot be merged into `main` by mistake. The check runs from the copy of its file on `main`, so a
-   pull request cannot switch it off by editing it. It is a guard, not a lock: because the task works as the owner's
-   account, nothing on GitHub can stop someone who sets out to get round it. Adding a check to the rules of `main` is a
-   GitHub setting, so it needs the owner's yes.
+   own branch then cannot be merged into `main` by mistake. It is a guard, not a lock. GitHub runs a pull request's
+   own copy of the check, so a branch that changes it can make it pass, and GitHub blocks the trigger that would
+   prevent that (`pull_request_target`) on public repositories. Because the task works as the owner's account, nothing
+   on GitHub can stop someone who sets out to get round it. Adding a check to the rules of `main` is a GitHub setting,
+   so it needs the owner's yes.
 3. Step 4 makes the release itself a named job with its own record. Until then a release still needs the owner's yes
    in a Claude Code session, as today.
 

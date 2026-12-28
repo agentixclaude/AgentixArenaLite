@@ -27,6 +27,12 @@ export const skipSave = (o: { existing?: boolean }, cur: unknown): boolean => !!
 /** R42: trashing, deleting or purging the project open in the editor closes it there first, so its autosave can't write it back. */
 export const mustClose = (openId: string | null | undefined, ids: string[]): boolean => !!openId && ids.includes(openId);
 
+/** The shape of a project card's picture: the project's own aspect ("9:16" gives "9 / 16"). Undefined for anything else, so the stylesheet's shape stays. */
+export const thumbRatio = (aspect: unknown): string | undefined => {
+  const m = typeof aspect === 'string' ? /^([1-9]\d?):([1-9]\d?)$/.exec(aspect) : null;
+  return m ? `${m[1]} / ${m[2]}` : undefined;
+};
+
 export const forgetText = (name: string) => `Delete ${name} forever? This can't be undone.`;
 
 /** where: null = every folder, 'trash' = Trash, else a folder id. Trash ignores the tab. */

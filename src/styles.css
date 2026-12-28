@@ -175,7 +175,7 @@ input, select, textarea { font: inherit; color: inherit; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
 /* projects */
-.pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; }
+.pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; align-items: start; }
 .pcard { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; transition: border-color .15s, transform .15s; }
 .pcard:hover { border-color: var(--line2); transform: translateY(-2px); }
 .pthumb { aspect-ratio: 16/10; background: #000 center/cover; position: relative; cursor: pointer; }

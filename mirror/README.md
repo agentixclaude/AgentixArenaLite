@@ -166,3 +166,5 @@ check's readable ancestor is in the old hub page.
 - A file changed on the page by hand is not noticed by a sync, which compares against the list in `mirror.json`.
 - A change request shows its result on a private test address, not in the mirror: a cloud task cannot put compiled
   files into the page.
+- The check "Release source" on pull requests into `main` is a guard against a mistake, not a lock. A branch that
+  changes `.github/workflows/release-source.yml`, or brings a second check with the same name, can get past it.
