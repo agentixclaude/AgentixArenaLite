@@ -12,6 +12,8 @@ export interface Flow {
   fire: (text: string) => Promise<unknown>;
   saveNote: (note: Note) => Promise<unknown>;
   mirror: { version: string; commit: string };
+  /** Hears why a start did not work, for the request's card. */
+  failed?: (id: string, why: string) => void;
   now?: () => Date;
   random?: () => number;
 }
@@ -20,13 +22,32 @@ const plain = (v: unknown): Body => JSON.parse(JSON.stringify(v));
 const busy = new Set<string>(); // requests with a write or a start on its way: a second press does nothing
 let sending = false; // one Send at a time, so a note cannot go into two requests
 
-const start = async (f: Flow, id: string): Promise<boolean> => {
-  try { await f.fire(triggerText(id)); return true; } catch { return false; } // also when this page has no way to start it at all
-};
 /** One line for the Updates tab. It may fail without stopping anything: the request itself is the record. */
 const tell = (f: Flow, at: Date, event: Body): void => {
   const id = 'e' + at.getTime().toString(36) + Math.floor((f.random ?? Math.random)() * 36 ** 4).toString(36);
   f.db.doc('events/' + id).set(event).catch(() => { /* Updates misses a line */ });
+};
+
+const cut = (v: unknown): string => String((typeof v === 'string' ? v : JSON.stringify(v)) ?? '').slice(0, 300);
+/** Why a start failed, in the words of what failed: its code and its message. */
+export const startReason = (e: unknown): string => {
+  const { code, message } = (e ?? {}) as { code?: unknown; message?: unknown };
+  return cut([code, message].filter(Boolean).join(': ') || e || 'no reason given');
+};
+/** Starts the task, and leaves a line that says how it went: a failed start is otherwise a guess. */
+const start = async (f: Flow, id: string): Promise<boolean> => {
+  const line = (text: string, more: Body = {}) => { const now = (f.now ?? (() => new Date()))(); tell(f, now, { at: now.toISOString(), request: id, kind: 'start', text, by: 'page', ...more }); };
+  try {
+    const answer = await f.fire(triggerText(id));
+    if ((answer as { isError?: unknown } | undefined)?.isError) throw new Error(cut((answer as { content?: unknown }).content));
+    line('The page asked the cloud task to start.', { answer: cut(answer) });
+    return true;
+  } catch (e) { // also when this page has no way to start it at all
+    const why = startReason(e);
+    f.failed?.(id, why);
+    line(`The cloud task did not start. Reason: ${why}`);
+    return false;
+  }
 };
 
 /**
@@ -86,7 +107,7 @@ export async function ask(f: Flow, r: Request, what: Ask, text = ''): Promise<{ 
   }
 }
 
-/** "Start it again", for an ask the task has not taken. Nothing is written but the line for Updates, and only after a real start. */
+/** "Start it again", for an ask the task has not taken. Nothing is written but lines for Updates. */
 export async function again(f: Flow, r: Request): Promise<'busy' | 'unstarted' | 'started'> {
   if (busy.has(r.id)) return 'busy';
   busy.add(r.id);
