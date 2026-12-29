@@ -122,6 +122,13 @@ export function card(r: Request, now: number): Card {
   };
 }
 
+/**
+ * Where the owner starts the task by hand. Claude can refuse a start that comes from a page, and then this is the way.
+ * It is there for as long as the task has not taken the ask, so also after the page was closed and opened again.
+ */
+export const startLink = (r: Request, trigger: string): { text: string; href: string } | null =>
+  r.ask && /^trig_\w+$/.test(trigger) ? { text: 'Start the builder', href: 'https://claude.ai/code/routines/' + trigger } : null;
+
 /** Does this request wait for the owner? Those are counted on the Make changes button. */
 export const waitsForOwner = (r: Request, now: number): boolean => card(r, now).buttons.length > 0;
 
@@ -165,7 +172,7 @@ export function wayLine(note: { kind?: string; request?: string }, status: strin
 export const taskSays = (count: number, id: string, saved: boolean, started: boolean): string =>
   !saved ? 'Not sent, and your list is safe. Press Copy, then paste it to Claude in the chat.'
     : started ? `Sent ${count} to the cloud task as ${id}. Its card shows what Claude reports.`
-      : `Saved ${count} as ${id}, but the task did not start. Press Start it again on its card, or Copy and paste it to Claude.`;
+      : `Saved ${count} as ${id}, but the task did not start. Press Start the builder on its card, or Copy and paste it to Claude.`;
 
 /**
  * What Send says about the notes that went by comment: `mac` of them because of what they are, `site` of them because
