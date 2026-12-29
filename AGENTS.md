@@ -32,9 +32,10 @@ Rules for every AI session and every person. This repository is public.
 ## Releases
 
 - A release is a pull request from `reboot-step3` into `main`, merged only with the owner's yes and green checks.
-  Never bypass a check.
-- After it: merge `main` back into `reboot-step3`, sync the backend page (`mirror/README.md`, "Sync after a release"),
-  and delete the branches of merged and discarded requests.
+  Never bypass a check. A press of GO LIVE on the backend page is that yes, for that one release.
+- Use `scripts/release.mjs` and the steps in `mirror/README.md`, "Releases". They cover the checks, the merge, the
+  backend page, `main` back into `reboot-step3`, and the backup. Do not do these by hand.
+- After it, delete the branches of merged and discarded requests.
 
 ## What stays out
 

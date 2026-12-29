@@ -103,7 +103,12 @@ export const addNote = e => {
     }
 };
 export const openMakeChanges = () => showMakeChanges();
-const isApproved = e => stateOf(e) === 'approved' && !e.told && !e.release;
+let stoppedReleases = new Set; // a change whose release stopped went nowhere, so it waits in Go live again
+const isApproved = e => stateOf(e) === 'approved' && !e.told && (!e.release || stoppedReleases.has(e.release));
+export const setStopped = e => {
+    stoppedReleases = e;
+    notesWatcher?.();
+};
 export const approvedNotes = () => notes.filter(isApproved).map(e => ({ id: e.id, name: e.name, where: e.view || e.where, text: e.text || (e.words ? `New words: ${e.words}` : (e.look ?? []).map(e => `${e.k}: ${e.from} to ${e.to}`).join(', ')), reply: reqOf(e)?.replies[e.id] ?? e.reply, request: reqOf(e)?.id ?? '' }));
 export const unapprovedCount = () => notes.filter(e => [undefined, 'sent', 'done'].includes(stateOf(e))).length;
 export const reopenNote = e => {
