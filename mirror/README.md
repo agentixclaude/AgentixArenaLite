@@ -12,6 +12,7 @@ This folder builds it from the same code as the site, so it can be brought in st
 | The sample | `sample.ts` | Saves one ready project through the app's own store, so the mirror never opens empty. |
 | The panels | `notes.js`, `panels.js`, `check.js`, `check.css`, `mirror.css` | Point at something and Make changes; Templates in, Claude edit, Updates and Go live; Video check. |
 | The status | `status.ts` | Says whether the page is the live mirror, a preview, or behind the live site. |
+| Releases | `release.ts` | The steps of a release with their proof, and what the page says when nothing moves. Used by `panels.js`. |
 | Change requests | `requests.ts` | What a request is, what the page may ask, and what its card says. Used by `notes.js` and `panels.js`. |
 | Private values | `config.ts` | Reads `cfg/arena.json`, a file that exists only in the page. `cfg.example.json` shows its shape. |
 | Data files | `scripts/mirror-data.mjs` | Remakes the packed previews, the looks lists, the demo cast and clips and the emblem from `public/`. |
@@ -92,6 +93,50 @@ owner's own plugin, outside this repository). Its preview picture and clip are p
 `prev/<id>.mp4`. The list of template lines inside the page file is a frozen copy from before 25 Dec 2026: nothing
 writes to it any more, a sync still carries it over, and the page shows the database record whenever both exist. If a
 line appears there that the database does not hold, Templates in says so.
+
+## Releases
+
+GO LIVE saves `releases/<id>` (`state: asked`, the changes, and `live`: the commit that was live at the press) and sends
+a comment, `GO LIVE <id>: ...`, to the Claude Code session that is open on the owner's computer. If none is, Copy gives
+the same words after ten minutes. The press is the owner's yes for this one release. The session does this:
+
+1. **Claim it.** Read the record. Go on only from `asked`, with a write pinned to the version you read:
+   `state: testing`, `at: <now>`. A refused write means someone else has it, or the owner cancelled: stop. If another
+   release is under way, write `state: stopped` and a `note` that says so. Set `release: <id>` on every note of the
+   record that does not have it yet.
+2. **Look at what goes out.** Work in a clean, up-to-date checkout of `reboot-step3`. Everything in that branch goes
+   live. A change without a request may not be built yet: then `node scripts/release.mjs stop <id> --why "<sentence>"`.
+3. **Write the version.** `package.json`, `package-lock.json`, `src/lib/version.ts` (What's new only for what customers
+   can use) and `CHANGELOG.md`, in one last commit `v<version>: <what it is>`, pushed to `reboot-step3`.
+4. `node scripts/release.mjs check <id> --live <the record's live>`. If the record has none, use the commit in the live
+   site's `/version.json`.
+5. Read the record once more: if it says `stopped`, the owner cancelled, so run `stop`. Then
+   `node scripts/release.mjs publish <id>`. It waits for GitHub and for the live site, up to ten minutes each, so run it
+   in the background and wait for its end. Never start it a second time while it runs.
+6. Do "Sync after a release" below. When its last check holds: `node scripts/release.mjs page <id>`.
+7. `node scripts/release.mjs finish <id>`: main back into the work branch, then the backup.
+8. Write `changes/<note id>` for each change, with `state: Live in <version>`, and answer the owner.
+
+After **every** part, passed or not, write the fields of its last line, `RECORD {...}`, into `releases/<id>` with a
+pinned `update`, before anything else. They are the only thing the owner sees. Never write a proof by hand. If the record
+says `stopped` although the script did not end it, the owner cancelled: do not write over it, and run `stop`.
+
+- **"Finish release <id>"**, or a part that was cut off: do not claim it again. In the same checkout, run `publish <id>`.
+  Only if it answers that nothing was checked, go on from step 2. The script asks GitHub how far the release got, also
+  when its ledger is lost.
+- A part that ends without a `RECORD` line changed nothing: its message says why. If the release cannot go on, end it
+  with `stop <id> --why "<sentence>"`, so the page does not wait for it. After the merge the script refuses that.
+- `stopped` is final, and nothing went live. The changes wait in Go live again, and the owner presses again. Give the next
+  release a new version commit, also when the number stays the same: GitHub remembers a failed check by commit.
+- `publishing` with a note means the merge happened. Never call that stopped: run `publish` again.
+- If Vercel cannot build what was merged, the release stays `publishing` and GO LIVE is closed. Run `finish` for it, so that
+  main is back in the work branch. The fix is a release of its own: ask the owner for a yes in the chat, write a record for
+  it (`releases/r<time>`), and run it with `--live` set to the commit that main is at. Once that is live, `publish` for the
+  first one ends well too, because the site then holds it.
+- `live` with a note, or with steps missing, means the site is fine and something is left. Do that part again.
+- A practice run (`check rpractice1 --practice`, then `publish rpractice1`) does everything up to the merge, and closes
+  its pull request. It is not written to the page.
+- The ledger in `.agentix/release/` is what lets a part be run again. Keep it, and run every part in the same checkout.
 
 ## Sync after a release
 

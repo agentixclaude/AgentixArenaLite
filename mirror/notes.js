@@ -6,6 +6,7 @@
 import { cfg } from './config';
 import { card, commentSays, followed, noteStatus, oldFlowReset, readRequest, requestOf, route, startLink, taskSays, waitsForOwner, wayLine } from './requests';
 import { again, ask, send, sendByComment } from './requestflow';
+import { waits } from './release';
 
 const NOTES_KEY = 'mirror.notes';
 const CHANGE_KINDS = [['layout', 'Layout', 'Where things sit, size, order, add or remove'], ['look', 'Look and theme', 'Colours, text size, corners'], ['works', 'How it works', 'What it does when you use it'], ['words', 'Words', 'The text itself'], ['ask', 'Question', 'Ask before changing']];
@@ -103,7 +104,12 @@ export const addNote = e => {
     }
 };
 export const openMakeChanges = () => showMakeChanges();
-const isApproved = e => stateOf(e) === 'approved' && !e.told && !e.release;
+let stoppedReleases = new Set; // a change whose release stopped went nowhere, so it waits in Go live again
+const isApproved = e => stateOf(e) === 'approved' && waits(e, stoppedReleases);
+export const setStopped = e => {
+    stoppedReleases = e;
+    notesWatcher?.();
+};
 export const approvedNotes = () => notes.filter(isApproved).map(e => ({ id: e.id, name: e.name, where: e.view || e.where, text: e.text || (e.words ? `New words: ${e.words}` : (e.look ?? []).map(e => `${e.k}: ${e.from} to ${e.to}`).join(', ')), reply: reqOf(e)?.replies[e.id] ?? e.reply, request: reqOf(e)?.id ?? '' }));
 export const unapprovedCount = () => notes.filter(e => [undefined, 'sent', 'done'].includes(stateOf(e))).length;
 export const reopenNote = e => {

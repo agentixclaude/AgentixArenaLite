@@ -1131,8 +1131,8 @@ body {
 }
 .bk .steps {
   color:#a4abb5;
-  flex-wrap:wrap;
-  gap:6px 28px;
+  flex-direction:column;
+  gap:6px;
   margin:10px 0 14px;
   padding:0;
   list-style:none;
@@ -1141,6 +1141,10 @@ body {
 .bk .steps .ok {
   color:#9fd8ac;
   font-weight:600;
+}
+.bk .steps small {
+  color:#a4abb5;
+  font-weight:400;
 }
 .bk .ask {
   background:#14171b;

@@ -7,7 +7,8 @@ import siteStyles from '../public/looks/classic/old-styles.json';
 import checkCss from './check.css?inline';
 import { cfg, claudeText } from './config';
 import { readDeploys, statusOf } from './status';
-import { addNote, approvedNotes, followUp, markReleased, openMakeChanges, reopenNote, sendToClaude, setBackendTab, setStatus, unapprovedCount, watchNotes, watchRequests } from './notes.js';
+import { goLiveMessage, releaseView, stoppedIds, underWay } from './release';
+import { addNote, approvedNotes, followUp, markReleased, openMakeChanges, reopenNote, sendToClaude, setBackendTab, setStatus, setStopped, unapprovedCount, watchNotes, watchRequests } from './notes.js';
 import { createCheckApp } from './check.js';
 
 const SITE_STYLES = siteStyles;
@@ -439,19 +440,9 @@ const dateTimeLabel = e => {
     const t = new Date(e ?? '');
     return isNaN(+t) ? '' : t.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
 };
-const releaseUnderWay = () => releases.find(e => e.state !== 'live' && e.state !== 'stopped');
-const goLiveMessage = (e, t) => {
-    let n = `GO LIVE ${e}: put ${t.length === 1 ? 'this approved change' : `these ${t.length} approved changes`} on the live site. Test, push to GitHub, let Vercel publish. If a test fails, stop.`;
-    for (let [r, i] of t.entries()) {
-        const t = `\n${r + 1}. ${i.name}: ${i.text} (${i.id})`;
-        if (new TextEncoder().encode(n + t).length > 3900) {
-            n += `\nThe rest is in releases/${e}.`;
-            break;
-        }
-        n += t;
-    }
-    return n;
-};
+const releaseUnderWay = () => underWay(releases);
+// a release's steps with their proof: only what really happened has a tick
+const stepList = view => dom('ol', { className: 'steps' }, ...view.steps.map(s => dom('li', { className: s.done ? 'ok' : '' }, s.done ? '✓ ' : '', s.label, ' ', dom('small', {}, [dateTimeLabel(s.at), s.text].filter(Boolean).join(' · '), ...s.url ? [' · ', dom('a', { href: s.url, target: '_blank', rel: 'noopener' }, 'see it')] : []))));
 // What this page is, compared with the live site. The bar says it in short on the Mirror tab, the Go live tab in full.
 const pageStatus = () => statusOf(mirrorInfo, deploys, unapprovedCount() + approvedNotes().length, dateTimeLabel);
 function showStatus() {
@@ -461,15 +452,19 @@ function showStatus() {
         refreshers.get('live')?.();
     }
 }
+/** Asks Vercel what is live. True when it answered. */
 async function readLiveDeploy() {
     try {
         if (!VERCEL_QUERY || !mcp)
-            return;
+            return false;
         const e = await mcp.callTool('Vercel', 'list_deployments', VERCEL_QUERY, { cache: false });
         deploys = readDeploys(e.payload);
         showStatus();
+        return true;
     }
-    catch { }
+    catch {
+        return false;
+    }
 }
 let pollTimer = 0;
 function goLivePanel() {
@@ -484,6 +479,7 @@ function goLivePanel() {
     const c = dom('p', { className: 'm' });
     const l = dom('div');
     const statusEl = dom('dl', { className: 'st' });
+    const opened = new Set; // releases whose steps are open: the list is drawn again while one is on its way
     c.setAttribute('role', 'status');
     const u = () => approvedNotes().filter(t => !e.has(t.id));
     const d = async () => {
@@ -500,8 +496,11 @@ function goLivePanel() {
         c.textContent = 'Sending…';
         const i = 'r' + Date.now().toString(36);
         const a = db.doc('releases/' + i);
+        const fresh = await readLiveDeploy(); // what is live now, not what was live when this page was opened
         try {
-            await a.set({ state: 'asked', items: e, askedAt: new Date().toISOString() });
+            // the commit that is live now, so the release can stop if someone else changes the site before it is out;
+            // empty when Vercel did not answer, and then the session reads it from the site itself
+            await a.set({ state: 'asked', items: e, askedAt: new Date().toISOString(), live: fresh && deploys.find(d => d.state === 'ready')?.commit || '' });
         }
         catch {
             n = false;
@@ -509,27 +508,52 @@ function goLivePanel() {
             p();
             return;
         }
+        let sent = '';
         try {
             await sendToClaude(goLiveMessage(i, e));
-            await markReleased(e.map(e => e.id), i);
-            delete l.dataset.copy;
-            r = true;
-            c.textContent = 'Sent. You can close this page, the steps keep updating here.';
         }
         catch (t) {
+            sent = errorCode(t) === 'consent_required' ? 'refused' : 'unsent';
+        }
+        if (sent === 'refused') {
             await a.delete().catch(() => { });
-            c.textContent = errorCode(t) === 'consent_required' ? 'Not sent, so nothing goes live. Allow this page to comment for you, then press again.' : 'Not sent, so nothing goes live. Press Copy and paste it to Claude in the chat.';
-            l.dataset.copy = goLiveMessage(i, e);
+            c.textContent = 'Not sent, so nothing goes live. Allow this page to comment for you, then press again.';
+        }
+        else {
+            // a press that could not be sent stays, with Copy and Cancel at once: pasting it starts the same release
+            if (sent) {
+                await a.update({ unsent: true }).catch(() => { });
+            }
+            await markReleased(e.map(e => e.id), i).catch(() => { });
+            r = true;
+            c.textContent = sent ? '' : 'Sent. You can close this page, the steps keep updating here.';
         }
         n = false;
         p();
     };
-    const f = [['You pressed GO LIVE', ['asked', 'testing', 'pushing', 'publishing', 'live']], ['Tests passed', ['pushing', 'publishing', 'live']], ['Pushed to GitHub', ['publishing', 'live']], ['Live on Vercel', ['live']]];
+    // Cancel, for a press nobody picked up: it looks at the record again first, because a session may just have taken it
+    const cancelRelease = async e => {
+        try {
+            const t = db.doc('releases/' + e.id);
+            if ((await t.get()).data()?.state !== 'asked') {
+                c.textContent = 'Claude has just picked it up, so it was not cancelled.';
+                return;
+            }
+            await t.update({ state: 'stopped', note: 'You cancelled it.', at: new Date().toISOString() });
+            c.textContent = 'Cancelled. Nothing went live, and your changes are back in the list.';
+        }
+        catch {
+            c.textContent = 'That was not saved. Try again.';
+        }
+    };
     const p = () => {
         const g = releaseUnderWay();
         statusEl.replaceChildren(...pageStatus().rows.map(([e, t]) => dom('div', {}, dom('dt', {}, e), dom('dd', {}, t))));
         i.replaceChildren(dom('a', { href: LIVE_URL, target: '_blank', rel: 'noopener' }, 'Open the live site'), .../^https:\/\//.test(cfg.testEditorUrl) ? [' · ', dom('a', { href: cfg.testEditorUrl, target: '_blank', rel: 'noopener' }, 'Open the test editor')] : []);
-        a.replaceChildren(...g ? [dom('h2', {}, `On its way${g.version ? `: ${g.version}` : ''}`), dom('ol', { className: 'steps' }, ...f.map(([e, t]) => dom('li', { className: t.includes(g.state) ? 'ok' : '' }, t.includes(g.state) ? '✓ ' : '', e))), dom('p', {}, g.items.map(e => e.name).join(', ')), g.note ? dom('p', { className: 'm' }, g.note) : ''] : []);
+        const gv = g && releaseView(g, Date.now());
+        a.replaceChildren(...g ? [dom('h2', {}, `On its way${g.version ? `: ${g.version}` : ''}`), stepList(gv), dom('p', {}, g.items.map(e => e.name).join(', ')), g.note ? dom('p', { className: 'm' }, g.note) : '', gv.line ? dom('p', { className: 'm' }, gv.line) : '', gv.copy ? dom('div', { className: 'b' }, btn('Copy', () => copyText(gv.copy, e => {
+                    c.textContent = e;
+                }), 'go'), gv.cancel ? btn('Cancel', () => cancelRelease(g)) : '') : ''] : []);
         a.hidden = !g;
         if (r && !n && !g && releases.length) {
             r = false;
@@ -564,20 +588,24 @@ function goLivePanel() {
             }, 'go'), btn('Cancel', () => {
                 t = false;
                 p();
-            })))] : [dom('div', { className: 'b' }, v.length ? m : btn('Open Make changes', openMakeChanges), l.dataset.copy ? btn('Copy', () => {
-                copyText(l.dataset.copy, e => {
-                    c.textContent = e;
-                });
-            }) : '')]);
+            })))] : [dom('div', { className: 'b' }, v.length ? m : btn('Open Make changes', openMakeChanges))]);
         m.textContent = y.length ? `GO LIVE (${y.length})` : 'GO LIVE';
         m.disabled = !y.length || !!g || n;
         m.title = g ? 'One update is already on its way' : '';
+        const earlierSteps = e => {
+            const t = releaseView(e, Date.now());
+            return t.steps.length ? [t.line ? dom('p', { className: 'm' }, t.line) : '', dom('details', { open: !!t.line || opened.has(e.id), ontoggle: t => opened[t.target.open ? 'add' : 'delete'](e.id) }, dom('summary', {}, 'Steps'), stepList(t))] : [];
+        };
         const x = releases.filter(e => e.state === 'live' || e.state === 'stopped').sort((e, t) => t.askedAt.localeCompare(e.askedAt));
-        s.replaceChildren(...x.length ? [dom('h2', {}, 'Earlier'), ...x.map(e => dom('article', { className: 'up' }, dom('small', {}, dateTimeLabel(e.liveAt ?? e.askedAt)), dom('h3', {}, e.state === 'live' ? `Version ${e.version ?? ''} went live` : 'Stopped, nothing went live'), dom('p', {}, e.items.map(e => e.name).join(', ')), e.note ? dom('p', {}, e.note) : '', e.pr?.startsWith('https://github.com/') ? dom('a', { href: e.pr, target: '_blank', rel: 'noopener' }, 'See it on GitHub') : ''))] : []);
+        s.replaceChildren(...x.length ? [dom('h2', {}, 'Earlier'), ...x.map(e => dom('article', { className: 'up' }, dom('small', {}, dateTimeLabel(e.liveAt ?? e.askedAt)), dom('h3', {}, e.state === 'live' ? `Version ${e.version ?? ''} went live` : 'Stopped, nothing went live'), dom('p', {}, e.items.map(e => e.name).join(', ')), e.note ? dom('p', {}, e.note) : '', ...earlierSteps(e), e.pr?.startsWith('https://github.com/') ? dom('a', { href: e.pr, target: '_blank', rel: 'noopener' }, 'See it on GitHub') : ''))] : []);
         clearTimeout(pollTimer);
-        if (g?.state === 'publishing' && tabId === 'live') {
+        if (g && tabId === 'live') {
+            // the clock alone can change what is said here (nobody picked it up, no word); Vercel is asked while it publishes
             pollTimer = window.setTimeout(() => {
-                readLiveDeploy();
+                if (g.state === 'publishing') {
+                    readLiveDeploy();
+                }
+                p();
             }, 2e4);
         }
     };
@@ -636,6 +664,9 @@ function showTab(e) {
     else {
         if (!built.has(e)) {
             built.set(e, { templates: templatesPanel, check: checkPanel, edit: editPanel, updates: updatesPanel, live: goLivePanel }[e]());
+        }
+        else if (e === 'live') {
+            refreshers.get(e)?.(); // what it says about a release also changes with the clock, and that stood still
         }
         backEl.replaceChildren(built.get(e));
         backEl.scrollTop = 0;
@@ -702,6 +733,7 @@ export function initPanels(info) {
         }, t);
         db.collection('releases').onSnapshot(e => {
             releases = e.docs.map(e => ({ items: [], askedAt: '', ...e.data(), id: e.id }));
+            setStopped(stoppedIds(releases));
             n('live');
         }, t);
         db.collection('events').orderBy('at', 'desc').limit(200).onSnapshot(e => {
