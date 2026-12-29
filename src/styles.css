@@ -175,15 +175,20 @@ input, select, textarea { font: inherit; color: inherit; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
 /* projects */
-.pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; align-items: start; }
+.pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(115px, 1fr)); gap: 14px; align-items: start; }
 .pcard { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; transition: border-color .15s, transform .15s; }
 .pcard:hover { border-color: var(--line2); transform: translateY(-2px); }
 .pthumb { aspect-ratio: 16/10; background: #000 center/cover; position: relative; cursor: pointer; }
 .pbadge { position: absolute; left: 10px; bottom: 10px; background: rgba(0,0,0,.7); font-size: 11px; padding: 3px 8px; border-radius: 6px; font-variant-numeric: tabular-nums; }
-.pbody { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 4px; }
+.pbody { padding: 9px 9px 10px; display: flex; flex-direction: column; gap: 4px; }
 .pname { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pmeta { font-size: 12px; color: var(--mute); }
-.pacts { display: flex; gap: 8px; margin-top: 10px; }
+.pacts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pacts .btn { flex: 1 1 auto; height: 30px; padding: 0 8px; font-size: 12px; }
+.pcard .pbadge { left: 6px; bottom: 6px; font-size: 10px; padding: 2px 6px; }
+.pcard .pbadge.warn { left: auto; right: 6px; top: 6px; bottom: auto; }
+.pcard .pmeta { font-size: 11px; flex-wrap: wrap; }
+.pcard .fsel { min-width: 0; width: 100%; }
 .pwrap { display: grid; grid-template-columns: 190px 1fr; gap: 22px; align-items: start; }
 .fside { display: flex; flex-direction: column; gap: 3px; position: sticky; top: 12px; }
 .fside button { text-align: left; height: 34px; padding: 0 10px; border-radius: 9px; font-size: 13px; font-weight: 600; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
