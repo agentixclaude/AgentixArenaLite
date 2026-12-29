@@ -1,10 +1,10 @@
 // The version shown in More → What's new. Keep package.json "version" in step.
-export const VERSION = '0.29.3';
-export const RELEASED = '28 Dec 2026';
+export const VERSION = '0.29.4';
+export const RELEASED = '29 Dec 2026';
 
 /** For customers: what they can now do, in plain words. Everything else goes in CHANGELOG.md. */
 export const WHATS_NEW = [
-  'Project cards show the whole picture: tall for 9:16, square for 1:1, wide for 16:9',
+  'Project cards are half the size, so you see about twice as many at once, each in the shape of its video',
   'Claude can plan the whole edit for you: pick Claude under Who edits. It gets the words and clip names only, never your video or sound',
   'No made-up words on your video: templates show only what is said or what you type. For an end button, type its words in Style, Effects',
   'Cleaner cuts: no more jumps where a pause was cut out, and captions stay off your face. On an older video, press Re-run AI edit once',
