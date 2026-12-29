@@ -102,15 +102,17 @@ the same words after ten minutes. The press is the owner's yes for this one rele
 
 1. **Claim it.** Read the record. Go on only from `asked`, with a write pinned to the version you read:
    `state: testing`, `at: <now>`. A refused write means someone else has it, or the owner cancelled: stop. If another
-   release is under way, write `state: stopped` and a `note` that says so. If the words were pasted and there is no
-   record, create it from them first.
+   release is under way, write `state: stopped` and a `note` that says so. Set `release: <id>` on every note of the
+   record that does not have it yet.
 2. **Look at what goes out.** Work in a clean, up-to-date checkout of `reboot-step3`. Everything in that branch goes
-   live. A change without a request may not be built yet: then stop and say so.
+   live. A change without a request may not be built yet: then `node scripts/release.mjs stop <id> --why "<sentence>"`.
 3. **Write the version.** `package.json`, `package-lock.json`, `src/lib/version.ts` (What's new only for what customers
    can use) and `CHANGELOG.md`, in one last commit `v<version>: <what it is>`, pushed to `reboot-step3`.
 4. `node scripts/release.mjs check <id> --live <the record's live>`. If the record has none, use the commit in the live
    site's `/version.json`.
-5. `node scripts/release.mjs publish <id>`. It waits for GitHub and for the live site, up to ten minutes each.
+5. Read the record once more: if it says `stopped`, the owner cancelled, so run `stop`. Then
+   `node scripts/release.mjs publish <id>`. It waits for GitHub and for the live site, up to ten minutes each, so run it
+   in the background and wait for its end. Never start it a second time while it runs.
 6. Do "Sync after a release" below. When its last check holds: `node scripts/release.mjs page <id>`.
 7. `node scripts/release.mjs finish <id>`: main back into the work branch, then the backup.
 8. Write `changes/<note id>` for each change, with `state: Live in <version>`, and answer the owner.
@@ -118,9 +120,17 @@ the same words after ten minutes. The press is the owner's yes for this one rele
 After **every** part, passed or not, write the fields of its last line, `RECORD {...}`, into `releases/<id>` with a
 pinned `update`, before anything else. They are the only thing the owner sees. Never write a proof by hand.
 
-- `stopped` is final, and nothing went live. The changes wait in Go live again, and the owner presses again. The version
-  commit can stay: the next release needs a newer last commit of the same form, or a new number.
+- **"Finish release <id>"**, or a part that was cut off: do not claim it again. In the same checkout, run `publish <id>`.
+  Only if it answers that nothing was checked, run `check` with the same `--live`, then `publish`. If there is no ledger
+  for it, look at GitHub first: a merged pull request means it is live.
+- A part that ends without a `RECORD` line changed nothing: its message says why. If the release cannot go on, end it
+  with `stop <id> --why "<sentence>"`, so the page does not wait for it. After the merge the script refuses that.
+- `stopped` is final, and nothing went live. The changes wait in Go live again, and the owner presses again. Give the next
+  release a new version commit, also when the number stays the same: GitHub remembers a failed check by commit.
 - `publishing` with a note means the merge happened. Never call that stopped: run `publish` again.
+- If Vercel cannot build what was merged, the release stays `publishing` and GO LIVE is closed. The fix is a release of its
+  own: ask the owner for a yes in the chat, write a record for it (`releases/r<time>`), and run it with `--live` set to the
+  commit that main is at. Once that is live, `publish` for the first one ends well too, because the site then holds it.
 - `live` with a note, or with steps missing, means the site is fine and something is left. Do that part again.
 - A practice run (`check rpractice1 --practice`, then `publish rpractice1`) does everything up to the merge, and closes
   its pull request. It is not written to the page.

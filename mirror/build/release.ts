@@ -54,19 +54,20 @@ export function keyFinds(diff: string): string[] {
 }
 
 /**
- * What GitHub's answer about a pull request means. `go` needs GitHub's own word that nothing is missing (CLEAN), because
- * a required check that has not reported yet is not in the list. Neither `go` nor `stop`: wait.
+ * What GitHub's answer about a pull request means, given its required checks. `go` also needs GitHub's own word that
+ * nothing required is missing (CLEAN, or UNSTABLE when only a check that is not required failed), because a required
+ * check that has not reported yet is not in the list. Neither `go` nor `stop`: wait.
  */
 export function checksSay(checks: { name: string; bucket: string }[], mergeState: string): { go?: true; stop?: string } {
   const bad = checks.filter((c) => c.bucket === 'fail' || c.bucket === 'cancel').map((c) => c.name);
   if (bad.length) return { stop: `GitHub's check did not pass: ${bad.join(', ')}.` };
   if (mergeState === 'DIRTY') return { stop: 'The work branch and the live branch are in conflict.' };
-  return checks.length && checks.every((c) => c.bucket === 'pass' || c.bucket === 'skipping') && mergeState === 'CLEAN' ? { go: true } : {};
+  return checks.length && checks.every((c) => c.bucket === 'pass' || c.bucket === 'skipping') && ['CLEAN', 'UNSTABLE'].includes(mergeState) ? { go: true } : {};
 }
 
-/** "643 of 643", from the totals the test runner prints. */
+/** "643 of 643", from the totals the test runner prints. Empty when it says nothing, or that no test ran. */
 export function testCount(output: string): string {
   const n = (word: string) => new RegExp(`^\\S+ ${word} (\\d+)$`, 'm').exec(output)?.[1];
   const all = n('tests'), passed = n('pass');
-  return all && passed ? `${passed} of ${all}` : '';
+  return Number(all) && passed ? `${passed} of ${all}` : '';
 }

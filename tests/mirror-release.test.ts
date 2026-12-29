@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { releaseView, underWay, stoppedIds } from '../mirror/release.ts';
+import { releaseView, underWay, stoppedIds, waits } from '../mirror/release.ts';
 
 const at = (hm: string) => `2026-12-29T${hm}:00.000Z`, now = (hm: string) => Date.parse(at(hm));
 const asked = { id: 'r1', state: 'asked', askedAt: at('10:00'), items: [{ id: 'n1', name: 'Card', text: 'Smaller' }] };
@@ -22,6 +22,12 @@ test('releaseView: a press nobody picks up says so after ten minutes, with a way
   assert.match(v.line, /Nobody has picked this up yet/);
   assert.equal(v.cancel, true);
   assert.match(v.copy, /^GO LIVE r1: /); assert.match(v.copy, /1\. Card: Smaller \(n1\)/); assert.match(v.copy, /mirror\/README\.md/);
+});
+
+test('releaseView: a press that could not be sent says so at once', () => {
+  const v = releaseView({ ...asked, unsent: true }, now('10:00'));
+  assert.match(v.line, /could not reach Claude/);
+  assert.deepEqual([v.cancel, /^GO LIVE r1: /.test(v.copy)], [true, true]);
 });
 
 test('releaseView: a run that went silent can be copied, never cancelled: the merge may have happened', () => {
@@ -47,5 +53,7 @@ test('underWay and stoppedIds: a stopped release blocks nothing and gives its ch
   const list = [{ id: 'r1', state: 'live' }, { id: 'r2', state: 'stopped' }, { id: 'r3', state: 'pushing' }];
   assert.equal(underWay(list)?.id, 'r3');
   assert.equal(underWay(list.slice(0, 2)), undefined);
-  assert.deepEqual([...stoppedIds(list)], ['r2']);
+  const stopped = stoppedIds(list);
+  assert.deepEqual([...stopped], ['r2']);
+  assert.deepEqual([{}, { release: 'r1' }, { release: 'r2' }, { release: 'r2', told: true }].map((n) => waits(n, stopped)), [true, false, true, false]);
 });

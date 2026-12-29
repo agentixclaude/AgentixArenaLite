@@ -492,6 +492,7 @@ function goLivePanel() {
         c.textContent = 'Sending…';
         const i = 'r' + Date.now().toString(36);
         const a = db.doc('releases/' + i);
+        await readLiveDeploy(); // what is live now, not what was live when this page was opened
         try {
             // the commit that is live now, so the release can stop if someone else changes the site before it is out
             await a.set({ state: 'asked', items: e, askedAt: new Date().toISOString(), live: deploys?.find(d => d.state === 'ready')?.commit ?? (mirrorInfo.live ? mirrorInfo.commit : '') });
@@ -502,17 +503,25 @@ function goLivePanel() {
             p();
             return;
         }
+        let sent = '';
         try {
             await sendToClaude(goLiveMessage(i, e));
-            await markReleased(e.map(e => e.id), i);
-            delete l.dataset.copy;
-            r = true;
-            c.textContent = 'Sent. You can close this page, the steps keep updating here.';
         }
         catch (t) {
+            sent = errorCode(t) === 'consent_required' ? 'refused' : 'unsent';
+        }
+        if (sent === 'refused') {
             await a.delete().catch(() => { });
-            c.textContent = errorCode(t) === 'consent_required' ? 'Not sent, so nothing goes live. Allow this page to comment for you, then press again.' : 'Not sent, so nothing goes live. Press Copy and paste it to Claude in the chat.';
-            l.dataset.copy = goLiveMessage(i, e);
+            c.textContent = 'Not sent, so nothing goes live. Allow this page to comment for you, then press again.';
+        }
+        else {
+            // a press that could not be sent stays, with Copy and Cancel at once: pasting it starts the same release
+            if (sent) {
+                await a.update({ unsent: true }).catch(() => { });
+            }
+            await markReleased(e.map(e => e.id), i).catch(() => { });
+            r = true;
+            c.textContent = sent ? '' : 'Sent. You can close this page, the steps keep updating here.';
         }
         n = false;
         p();
@@ -574,11 +583,7 @@ function goLivePanel() {
             }, 'go'), btn('Cancel', () => {
                 t = false;
                 p();
-            })))] : [dom('div', { className: 'b' }, v.length ? m : btn('Open Make changes', openMakeChanges), l.dataset.copy ? btn('Copy', () => {
-                copyText(l.dataset.copy, e => {
-                    c.textContent = e;
-                });
-            }) : '')]);
+            })))] : [dom('div', { className: 'b' }, v.length ? m : btn('Open Make changes', openMakeChanges))]);
         m.textContent = y.length ? `GO LIVE (${y.length})` : 'GO LIVE';
         m.disabled = !y.length || !!g || n;
         m.title = g ? 'One update is already on its way' : '';
@@ -654,6 +659,9 @@ function showTab(e) {
     else {
         if (!built.has(e)) {
             built.set(e, { templates: templatesPanel, check: checkPanel, edit: editPanel, updates: updatesPanel, live: goLivePanel }[e]());
+        }
+        else if (e === 'live') {
+            refreshers.get(e)?.(); // what it says about a release also changes with the clock, and that stood still
         }
         backEl.replaceChildren(built.get(e));
         backEl.scrollTop = 0;

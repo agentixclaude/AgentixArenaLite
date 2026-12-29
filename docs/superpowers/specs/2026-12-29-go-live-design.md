@@ -35,11 +35,12 @@ a session was open, and every step was done by hand.
 ## How it works
 
 - **The record.** `releases/<id>` in the page database: `state` (`asked`, `testing`, `pushing`, `publishing`, `live`,
-  `stopped`), `items`, `askedAt`, `live` (the commit that was live at the press), `version`, `at` (last word), `proof`
+  `stopped`), `items`, `askedAt`, `unsent` (the page could not send the comment), `live` (the commit that was live at the press), `version`, `at` (last word), `proof`
   (one entry per step: `at`, `text`, `url`), `pr`, `note`, `liveAt`. Older records have no `proof` and look as before.
 - **The script.** `scripts/release.mjs`, in four parts, so the page can be told between them: `check`, `publish`,
-  `page`, `finish`. It keeps a ledger outside git. Each part refuses to run unless the one before it passed for exactly
-  this commit, and prints the fields to write into the record. The script never talks to the page database.
+  `page`, `finish`, and `stop` to end one before the merge. It keeps a ledger outside git. `publish` needs a check that
+  passed for exactly this commit. Each part prints the fields to write into the record; the script never talks to the
+  page database. A release is called stopped only when GitHub confirms that it was not merged.
 - **The session.** Claims the record with a version-pinned write, writes the version and the words, runs the parts, and
   updates the page as "Sync after a release" says.
 - **The page.** Reads the record and says only what has proof. A press never counts as a finished step but the first.

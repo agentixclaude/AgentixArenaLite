@@ -2,7 +2,7 @@
 // The record (releases/<id>) is written by the page at the press, and by the session that runs scripts/release.mjs.
 import { obj, str } from './status.ts';
 
-export interface Release { id: string; state?: string; askedAt?: string; at?: string; version?: string; items?: { id: string; name: string; text: string }[]; proof?: unknown }
+export interface Release { id: string; state?: string; askedAt?: string; at?: string; version?: string; unsent?: boolean; items?: { id: string; name: string; text: string }[]; proof?: unknown }
 export interface Step { label: string; done: boolean; at: string; text: string; url: string }
 /** `line` says what is wrong or left. `copy` is a message for Claude Code, and `cancel` whether the press can be taken back. */
 export interface ReleaseView { steps: Step[]; line: string; copy: string; cancel: boolean }
@@ -19,6 +19,9 @@ const STEPS: [string, (version: string) => string][] = [
 export const underWay = <T extends { state?: string }>(releases: T[]): T | undefined => releases.find((r) => r.state !== 'live' && r.state !== 'stopped');
 /** The changes of these went nowhere, so they wait in Go live again. */
 export const stoppedIds = (releases: Release[]): Set<string> => new Set(releases.filter((r) => r.state === 'stopped').map((r) => r.id));
+
+/** Does this approved change wait for a release? Not when one took it, unless that release stopped. */
+export const waits = (note: { told?: unknown; release?: string }, stopped: Set<string>): boolean => !note.told && (!note.release || stopped.has(note.release));
 
 /** The message a press sends, and the one Copy gives. Longer than a comment may be: the rest is in the record. */
 export function goLiveMessage(id: string, items: { id: string; name: string; text: string }[]): string {
@@ -48,6 +51,9 @@ export function releaseView(r: Release, now: number): ReleaseView {
     return view(todo.length ? `Still to do: ${todo.join(', ')}.` : '');
   }
   if (r.state === 'stopped') return view();
-  if (r.state === 'asked') return silent(r.askedAt, UNSEEN_MS) ? view('Nobody has picked this up yet. Open Claude Code on your Mac, press Copy and paste it there. Or cancel it.', goLiveMessage(r.id, r.items ?? []), true) : view();
+  if (r.state === 'asked') {
+    const line = r.unsent ? 'This page could not reach Claude.' : silent(r.askedAt, UNSEEN_MS) ? 'Nobody has picked this up yet.' : '';
+    return line ? view(`${line} Open Claude Code on your Mac, press Copy and paste it there. Or cancel it.`, goLiveMessage(r.id, r.items ?? []), true) : view();
+  }
   return silent(r.at ?? r.askedAt, QUIET_MS) ? view('No word for 30 minutes. Press Copy and paste it to Claude Code on your Mac, so it finds out what happened and finishes it.', `Finish release ${r.id}: it went silent while "${r.state}". Find out what happened, and follow "Releases" in mirror/README.md of AgentixArenaLite.`) : view();
 }

@@ -48,6 +48,7 @@ test('checksSay: go only when GitHub itself calls the pull request clean', () =>
   const ok = { name: 'Tests and build', bucket: 'pass' };
   assert.deepEqual(checksSay([ok], 'CLEAN'), { go: true });
   assert.deepEqual(checksSay([ok], 'BLOCKED'), {}); // another required check has not reported
+  assert.deepEqual(checksSay([ok], 'UNSTABLE'), { go: true }); // only a check that is not required failed
   assert.deepEqual(checksSay([], 'CLEAN'), {});
   assert.deepEqual(checksSay([ok, { name: 'Vercel', bucket: 'pending' }], 'CLEAN'), {});
   assert.match(checksSay([ok, { name: 'Vercel', bucket: 'fail' }], 'BLOCKED').stop ?? '', /Vercel/);
@@ -59,4 +60,5 @@ test('testCount: reads the runner\'s own totals', () => {
   assert.equal(testCount('ℹ tests 643\nℹ pass 643\nℹ fail 0\n'), '643 of 643');
   assert.equal(testCount('# tests 5\n# pass 4\n# fail 1\n'), '4 of 5');
   assert.equal(testCount('nothing'), '');
+  assert.equal(testCount('ℹ tests 0\nℹ pass 0\n'), '');
 });
