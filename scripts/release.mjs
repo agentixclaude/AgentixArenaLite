@@ -10,14 +10,14 @@
 // publish   pull request into main, GitHub's required checks, the merge, and the wait until the live site shows it
 // finish    main back into the work branch, and the work branch to the backup repository (the git remote "backup")
 //
-// publish needs a check that passed for exactly this commit; page and finish need a release that is live. A ledger in
-// .agentix/release/ remembers that, so a part that was cut off can be run again. The last line, RECORD {...}, holds the
-// fields for the release's record on the backend page.
+// publish needs a check that passed for exactly this commit, page a release that is live, finish one that is merged. A
+// ledger in .agentix/release/ remembers that, so a part that was cut off can be run again; if it is lost, GitHub is asked.
+// The last line, RECORD {...}, holds the fields for the release's record on the backend page. Without one, nothing changed.
 //
 // "stopped" means that nothing went live and nothing can any more, so it is said only when GitHub confirms that the pull
 // request was not merged. When GitHub does not answer, the release stays under way and publish is run again.
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checksSay, factProblems, keyFinds, testCount, versionOf } from '../mirror/build/release.ts';
 
@@ -55,7 +55,7 @@ process.on('exit', () => rmSync(running, { force: true }));
 
 const ledger = join(folder, id + '.json');
 let r = null;
-if (existsSync(ledger)) { try { r = JSON.parse(readFileSync(ledger, 'utf8')); } catch { refuse(`${ledger} cannot be read, so it is not known how far this release got. Look at GitHub before anything else.`); } }
+try { r = JSON.parse(readFileSync(ledger, 'utf8')); } catch { /* new, lost or damaged: recover() asks GitHub before anything is claimed */ }
 const save = () => { r.at = now(); writeFileSync(ledger, JSON.stringify(r, null, 1) + '\n'); };
 const record = () => { save(); const { state, version, at, proof, pr, note, liveAt } = r; console.log('RECORD ' + JSON.stringify({ state, version, at, proof, pr, note, ...(liveAt && { liveAt }) })); };
 const prove = (step, text, url) => { r.proof[step] = { at: now(), text, ...(url && { url }) }; };
@@ -81,8 +81,12 @@ const wasMerged = () => {
   save();
   return true;
 };
-/** Ends a release that did not go live. If GitHub says that it did, it is not stopped, whatever went wrong here. */
+/**
+ * Ends a release that did not go live. If GitHub says that it did, it is not stopped, whatever went wrong here. The wish
+ * is kept: if its pull request cannot be closed now, running any part again closes it and never merges it.
+ */
 const stop = (note, code = 1) => {
+  r.stopWanted = note;
   if (!wasMerged() && r.number) {
     ok(() => gh('pr', 'close', String(r.number))); // an open one could be published with one click
     if (wasMerged() || asked()?.state !== 'CLOSED') left(r.merged ? 'It was merged. Run publish again.' : 'Its pull request could not be closed. Run publish again.');
@@ -91,14 +95,32 @@ const stop = (note, code = 1) => {
   Object.assign(r, { state: 'stopped', note });
   console.error(note); record(); process.exit(code);
 };
+/**
+ * A release without a ledger: a new one, or one whose ledger is lost. The pull request it opened is known by the commit.
+ * A merge that main has not been merged back for could be this one's or an earlier one's, so then nothing is claimed.
+ */
+const recover = () => {
+  let all = [];
+  try { refresh(); all = JSON.parse(gh('pr', 'list', '--base', 'main', '--head', WORK, '--state', 'all', '--json', 'number,url,state,headRefOid,mergeCommit,isCrossRepository')); } catch { refuse('GitHub did not answer, so it is not known how far this release got. Try again.'); }
+  const own = all.filter((p) => !p.isCrossRepository && p.state !== 'CLOSED'), mine = own.find((p) => p.headRefOid === git('rev-parse', 'HEAD'));
+  const other = own.find((p) => p.state === 'MERGED' && p !== mine && !inside(p.mergeCommit?.oid ?? '', 'HEAD'));
+  if (other) refuse(`Pull request ${other.number} went live, and main is not merged back into ${WORK} yet. Finish that release first, with its own id.`);
+  r = { id, state: 'testing', version: versionOf(readFileSync('package.json', 'utf8')), proof: {}, pr: '', note: '', head: git('rev-parse', 'HEAD') };
+  if (mine) {
+    Object.assign(r, { number: mine.number, pr: mine.url });
+    if (mine.state === 'MERGED') prove('checked', "GitHub's own checks"); // it could not be merged without them
+  }
+};
 const mainMoved = () => stop(`The live site changed after you pressed GO LIVE. It is at ${short(git('rev-parse', 'origin/main'))} now.`);
 
 async function check() {
-  if (r && wasMerged()) refuse('This release is already merged. Go on with publish.');
-  if (r?.state === 'stopped') refuse('This release was stopped. A new press gives a new one.');
+  if (!r) recover();
+  if (wasMerged()) refuse('This release is already merged. Go on with publish.');
+  if (r.state === 'stopped') refuse('This release was stopped. A new press gives a new one.');
+  if (r.stopWanted) stop(r.stopWanted);
   if (!live && !practice) refuse('Say which commit was live at the press: --live <commit>.');
   // the number of a pull request that is already open stays known: GitHub is asked about it before anything is claimed
-  r = { id, practice, state: 'testing', version: versionOf(readFileSync('package.json', 'utf8')), proof: {}, pr: r?.pr ?? '', note: '', ...(r?.number && { number: r.number }) };
+  r = { id, practice, state: 'testing', version: versionOf(readFileSync('package.json', 'utf8')), proof: {}, pr: r.pr, note: '', ...(r.number && { number: r.number }) };
   save();
   refresh();
   if (git('branch', '--show-current') !== WORK) stop(`This folder is not on ${WORK}.`);
@@ -187,8 +209,13 @@ async function shown() {
 }
 
 async function publish() {
-  if (!r || (!r.merged && (!r.proof.checked || r.state === 'stopped'))) refuse('Nothing to publish: run check first, and it has to pass.');
-  if (!wasMerged()) { await merge(); wasMerged(); }
+  if (!r) recover();
+  if (!wasMerged()) {
+    if (r.stopWanted && r.state !== 'stopped') stop(r.stopWanted);
+    if (!r.proof.checked || r.state === 'stopped') refuse('Nothing to publish: run check first, and it has to pass.');
+    await merge();
+    wasMerged();
+  }
   if (r.state !== 'live') {
     if (!(await shown())) left('It is merged, but the live site does not show it yet. Look at Vercel, and run publish again.');
     Object.assign(r, { state: 'live', liveAt: now() });
@@ -205,7 +232,7 @@ function page() {
 }
 
 function finish() {
-  if (r?.state !== 'live') refuse('This release is not live, so there is nothing to finish.');
+  if (!r?.merged) refuse('This release is not merged, so there is nothing to finish.');
   if (git('branch', '--show-current') !== WORK || !clean()) refuse(`Run this in a clean checkout of ${WORK}.`);
   refresh();
   if (!inside('HEAD', 'origin/' + WORK)) refuse('This folder has commits that are not online. Send them or set them aside first, then run finish again.');
@@ -213,10 +240,11 @@ function finish() {
   // The merge is made from what is online and sent as it is, so a push that fails leaves nothing behind in this folder.
   const work = git('rev-parse', 'origin/' + WORK), main = git('rev-parse', 'origin/main');
   if (!inside(main, work)) {
+    // main holds a squash of what was checked. Both sides are compared with exactly that, so git does not see one change
+    // as two: nothing the work branch did since then is in conflict with it, and nothing it took out comes back.
+    const same = inside(r.merged, main) && inside(r.head, work) && ok(() => git('diff', '--quiet', r.head, r.merged));
     let tree = '';
-    // main is a squash of what was checked. When it is still exactly that, the work branch already holds all of it.
-    if (main === r.merged && inside(r.head, work) && ok(() => git('diff', '--quiet', r.head, main))) tree = git('rev-parse', work + '^{tree}');
-    else try { tree = git('merge-tree', '--write-tree', work, main).split('\n')[0]; } catch { left('Main could not be merged back into the work branch without a conflict.'); }
+    try { tree = git('merge-tree', '--write-tree', ...(same ? [`--merge-base=${r.head}`] : []), work, main).split('\n')[0]; } catch { left('Main could not be merged back into the work branch without a conflict.'); }
     const both = git('commit-tree', tree, '-p', work, '-p', main, '-m', `Merge main (v${r.version}) into ${WORK}`);
     try { git('push', '-q', 'origin', `${both}:refs/heads/${WORK}`); } catch (e) { left(`Main merged back could not be sent to the work branch: ${said(e)}`); }
     refresh();
@@ -236,12 +264,12 @@ function finish() {
     if (at(WORK) !== sha || at('main') !== before) left('The backup does not show what was sent. Look at it before the next release.');
   } catch (e) { left(`The backup was not updated: ${said(e)}`); }
   prove('backup', short(sha));
-  r.note = '';
+  if (r.state === 'live') r.note = ''; // before that, the note says what the site is missing
   record();
 }
 
 function end() {
-  r ??= { id, state: 'testing', version: '', proof: {}, pr: '', note: '' };
+  if (!r) recover();
   if (r.state !== 'stopped') stop(why, 0);
   record();
 }
@@ -251,6 +279,6 @@ try {
 } catch (e) {
   const text = `Something went wrong: ${said(e)}`;
   if (!r) refuse(text);
-  if (r.merged || part === 'finish') left(text);
+  if (r.merged) left(text);
   stop(`${text} Nothing went live.`);
 }

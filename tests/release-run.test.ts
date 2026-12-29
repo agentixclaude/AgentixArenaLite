@@ -56,16 +56,17 @@ const git = (...x) => execFileSync('git', ['--git-dir', ${JSON.stringify(origin)
 const onMain = (tree, m) => { const c = git('commit-tree', tree, '-p', 'main', '-m', m); git('update-ref', 'refs/heads/main', c); return c; };
 const merge = () => { s.oid = onMain('reboot-step3^{tree}', 'v1.0.1: second (#7)'); s.is = 'MERGED'; save(); };
 const need = (ok, what) => { if (!ok) { console.error('stand-in: ' + what); process.exit(3); } };
-if (a[1] === 'list') console.log(JSON.stringify([...s.stranger ? [{ number: 9, url: 'https://github.com/o/r/pull/9', isCrossRepository: true }] : [], ...s.is === 'OPEN' ? [{ number: 7, url, isCrossRepository: false }] : []]));
-else if (a[1] === 'create') { s.is = 'OPEN'; save(); console.log(url); }
+const mergeCommit = s.oid ? { oid: s.oid } : null;
+if (a[1] === 'list') console.log(JSON.stringify([...s.stranger ? [{ number: 9, url: 'https://github.com/o/r/pull/9', state: 'OPEN', headRefOid: git('rev-parse', 'reboot-step3'), isCrossRepository: true }] : [], ...s.is ? [{ number: 7, url, state: s.is, headRefOid: s.head, mergeCommit, isCrossRepository: false }] : []].filter((p) => a[a.indexOf('--state') + 1] === 'all' || p.state === 'OPEN')));
+else if (a[1] === 'create') { Object.assign(s, { is: 'OPEN', oid: '', head: git('rev-parse', 'reboot-step3') }); save(); console.log(url); }
 else if (a[1] === 'checks') {
   need(a.includes('--required'), 'checks without --required');
   if (env.GH_DO && !s.did) { s.did = true; save(); if (env.GH_DO === 'main') onMain('main^{tree}', 'someone else'); if (env.GH_DO === 'merge') merge(); if (env.GH_DO === 'close') { s.is = 'CLOSED'; save(); } }
   console.log(JSON.stringify([{ name: 'Tests and build', bucket: env.GH_BUCKET || 'pass' }])); process.exit(env.GH_BUCKET ? 1 : 0);
 }
-else if (a[1] === 'view') console.log(JSON.stringify({ mergeStateStatus: env.GH_BUCKET ? 'BLOCKED' : 'CLEAN', state: s.is, mergeCommit: s.oid ? { oid: s.oid } : null }));
+else if (a[1] === 'view') console.log(JSON.stringify({ mergeStateStatus: env.GH_BUCKET ? 'BLOCKED' : 'CLEAN', state: s.is, mergeCommit }));
 if (a[1] === 'view' && env.GH_DO === 'late' && !s.late) { s.late = true; merge(); }
-if (a[1] === 'close') { need(s.is === 'OPEN', 'not open'); s.is = 'CLOSED'; save(); }
+if (a[1] === 'close') { need(!s.noclose, 'GitHub is having trouble'); need(s.is === 'OPEN', 'not open'); s.is = 'CLOSED'; save(); }
 else if (a[1] === 'merge') {
   need(a[a.indexOf('--match-head-commit') + 1] === git('rev-parse', 'reboot-step3'), 'merge without the checked commit'); need(a.includes('--squash'), 'not squash');
   merge();
@@ -131,7 +132,7 @@ describe('scripts/release.mjs', { concurrency: 6 }, () => {
     assert.match(c.record.note, /tests/i); assert.match(c.out, /not ok: cards/);
     assert.match((await r.run(['publish', 'r1'])).out, /check first/);
     assert.match((await r.run(['check', 'r1', '--live', r.live])).out, /stopped/);
-    assert.deepEqual([r.main(), r.gh()], [r.live, '']);
+    assert.deepEqual([r.main(), /create|merge/.test(r.gh())], [r.live, false]);
   });
 
   test('check stops for a folder, a branch or a change that is not ready', async () => {
@@ -159,7 +160,7 @@ describe('scripts/release.mjs', { concurrency: 6 }, () => {
     const r = repo('later'); await r.checked();
     put(r.work, { 'more.txt': 'x' }); commit(r.work, 'more'); sh(r.work, 'push', '-q');
     const p = await r.run(['publish', 'r1']);
-    assert.equal(p.code, 1); assert.match(p.out, /not the commit that was checked/); assert.equal(r.gh(), '');
+    assert.equal(p.code, 1); assert.match(p.out, /not the commit that was checked/); assert.doesNotMatch(r.gh(), /create|merge/);
     const s = repo('stranger'); await s.checked(); s.gh_({ stranger: true }); serves.stranger = 'main';
     assert.equal((await s.run(['publish', 'r1'])).record.pr, 'https://github.com/o/r/pull/7');
   });
@@ -199,8 +200,51 @@ describe('scripts/release.mjs', { concurrency: 6 }, () => {
     assert.equal(c.code, 1); assert.match(c.out, /already merged/); assert.notEqual(c.record.state, 'stopped');
     const again = await r.run(['publish', 'r1']);
     assert.deepEqual([again.code, again.record.state, again.record.proof.github.text, r.merges()], [0, 'live', 'Pull request 7', 1]);
-    writeFileSync(r.ledger, '{"id":');
-    for (const part of ['check', 'publish', 'finish']) { const x = await r.run([part, 'r1', '--live', r.live]); assert.equal(x.code, 1); assert.match(x.out, /cannot be read/); }
+  });
+
+  test('a ledger that is lost or damaged: GitHub is asked, and a release that is live is never called stopped', async () => {
+    const r = await released('lost');
+    for (const how of ['gone', 'damaged']) {
+      if (how === 'gone') rmSync(r.ledger); else writeFileSync(r.ledger, '{"id":');
+      const s = await r.run(['stop', 'r1', '--why', 'x']);
+      assert.equal(s.code, 1, how); assert.notEqual(s.record.state, 'stopped'); assert.match(s.out, /was merged/);
+      if (how === 'gone') rmSync(r.ledger); else writeFileSync(r.ledger, '{"id":');
+      const c = await r.run(['check', 'r1', '--live', r.live]);
+      assert.equal(c.code, 1); assert.match(c.out, /already merged/);
+      const p = await r.run(['publish', 'r1']);
+      assert.deepEqual([p.code, p.record.state, p.record.version, Object.keys(p.record.proof), r.merges()], [0, 'live', '1.0.1', ['checked', 'github', 'live'], 1], p.out);
+    }
+    rmSync(r.ledger); // and the work branch has gone on: it cannot be told which release that merge belongs to
+    put(r.work, { 'more.txt': 'x' }); commit(r.work, 'more'); sh(r.work, 'push', '-q');
+    const u = await r.run(['check', 'r1', '--live', r.live]);
+    assert.equal(u.code, 1); assert.deepEqual(u.record, {}); assert.match(u.out, /Pull request 7 went live/);
+    const off = repo('lostoffline'); off.gh_({ offline: true });
+    const o = await off.run(['check', 'r1', '--live', off.live]);
+    assert.equal(o.code, 1); assert.deepEqual(o.record, {}); assert.match(o.out, /GitHub did not answer/);
+  });
+
+  test('a release that was to be stopped never goes live by running publish again', async () => {
+    const r = repo('unwanted'); await r.checked(); serves.unwanted = 'main';
+    r.gh_({ is: 'OPEN', noclose: true }); writeFileSync(r.ledger, JSON.stringify({ ...JSON.parse(readFileSync(r.ledger, 'utf8')), number: 7, pr: 'https://github.com/o/r/pull/7' }));
+    const s = await r.run(['stop', 'r1', '--why', 'The owner said no.']);
+    assert.deepEqual([s.code, s.record.state], [1, 'pushing']); assert.match(s.record.note, /could not be closed/);
+    r.gh_({ noclose: false });
+    const p = await r.run(['publish', 'r1']);
+    assert.deepEqual([p.record.state, p.record.note, r.merges(), r.main()], ['stopped', 'The owner said no.', 0, r.live], p.out);
+  });
+
+  test('a merge the site cannot build: the fix goes out as its own release, and the first one ends well', async () => {
+    const r = repo('stuck'); await r.checked(); serves.stuck = r.live;
+    assert.equal((await r.run(['publish', 'r1'])).record.state, 'publishing');
+    const f = await r.run(['finish', 'r1']); // main goes back into the work branch, so that a fix can be built on it
+    assert.deepEqual([f.code, f.record.state], [0, 'publishing'], f.out); assert.match(f.record.note, /does not show it yet/);
+    put(r.work, files('1.0.2')); commit(r.work, 'v1.0.2: the fix'); sh(r.work, 'push', '-q');
+    const c = await r.run(['check', 'r2', '--live', r.main()]);
+    assert.equal(c.code, 0, c.out);
+    serves.stuck = 'main';
+    assert.equal((await r.run(['publish', 'r2'])).record.state, 'live');
+    const first = await r.run(['publish', 'r1']);
+    assert.deepEqual([first.record.state, first.record.note, r.merges()], ['live', '', 2], first.out);
   });
 
   test('a site that never shows the commit leaves the release under way, and publish can be run again', async () => {
@@ -270,6 +314,17 @@ describe('scripts/release.mjs', { concurrency: 6 }, () => {
     assert.equal(f.code, 0, f.out);
     assert.match(sh(r.origin, 'show', 'reboot-step3:src/lib/version.ts'), /said better/);
     assert.equal(sh(r.origin, 'merge-base', 'main', 'reboot-step3').slice(0, 7), r.main());
+  });
+
+  test('finish: what a later change took out stays out, also when main has moved on', async () => {
+    const r = repo('takenout', { 'extra.txt': 'x' }); serves.takenout = 'main'; await r.checked(); assert.equal((await r.run(['publish', 'r1'])).record.state, 'live');
+    rmSync(join(r.work, 'extra.txt')); commit(r.work, 'not needed after all'); sh(r.work, 'push', '-q');
+    const other = join(r.work, '../other'); sh(join(r.work, '..'), 'clone', '-q', r.origin, other);
+    put(other, { 'on-main.txt': 'x' }); commit(other, 'one more on main'); sh(other, 'push', '-q', 'origin', 'main');
+    const f = await r.run(['finish', 'r1']);
+    assert.equal(f.code, 0, f.out);
+    const now = sh(r.origin, 'ls-tree', '--name-only', 'reboot-step3').split('\n');
+    assert.deepEqual([now.includes('extra.txt'), now.includes('on-main.txt')], [false, true]);
   });
 
   test('finish: a backup whose main moved is reported, not passed over', async () => {

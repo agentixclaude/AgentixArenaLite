@@ -118,19 +118,21 @@ the same words after ten minutes. The press is the owner's yes for this one rele
 8. Write `changes/<note id>` for each change, with `state: Live in <version>`, and answer the owner.
 
 After **every** part, passed or not, write the fields of its last line, `RECORD {...}`, into `releases/<id>` with a
-pinned `update`, before anything else. They are the only thing the owner sees. Never write a proof by hand.
+pinned `update`, before anything else. They are the only thing the owner sees. Never write a proof by hand. If the record
+says `stopped` although the script did not end it, the owner cancelled: do not write over it, and run `stop`.
 
 - **"Finish release <id>"**, or a part that was cut off: do not claim it again. In the same checkout, run `publish <id>`.
-  Only if it answers that nothing was checked, run `check` with the same `--live`, then `publish`. If there is no ledger
-  for it, look at GitHub first: a merged pull request means it is live.
+  Only if it answers that nothing was checked, go on from step 2. The script asks GitHub how far the release got, also
+  when its ledger is lost.
 - A part that ends without a `RECORD` line changed nothing: its message says why. If the release cannot go on, end it
   with `stop <id> --why "<sentence>"`, so the page does not wait for it. After the merge the script refuses that.
 - `stopped` is final, and nothing went live. The changes wait in Go live again, and the owner presses again. Give the next
   release a new version commit, also when the number stays the same: GitHub remembers a failed check by commit.
 - `publishing` with a note means the merge happened. Never call that stopped: run `publish` again.
-- If Vercel cannot build what was merged, the release stays `publishing` and GO LIVE is closed. The fix is a release of its
-  own: ask the owner for a yes in the chat, write a record for it (`releases/r<time>`), and run it with `--live` set to the
-  commit that main is at. Once that is live, `publish` for the first one ends well too, because the site then holds it.
+- If Vercel cannot build what was merged, the release stays `publishing` and GO LIVE is closed. Run `finish` for it, so that
+  main is back in the work branch. The fix is a release of its own: ask the owner for a yes in the chat, write a record for
+  it (`releases/r<time>`), and run it with `--live` set to the commit that main is at. Once that is live, `publish` for the
+  first one ends well too, because the site then holds it.
 - `live` with a note, or with steps missing, means the site is fine and something is left. Do that part again.
 - A practice run (`check rpractice1 --practice`, then `publish rpractice1`) does everything up to the merge, and closes
   its pull request. It is not written to the page.

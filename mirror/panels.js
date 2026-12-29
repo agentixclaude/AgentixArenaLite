@@ -452,15 +452,19 @@ function showStatus() {
         refreshers.get('live')?.();
     }
 }
+/** Asks Vercel what is live. True when it answered. */
 async function readLiveDeploy() {
     try {
         if (!VERCEL_QUERY || !mcp)
-            return;
+            return false;
         const e = await mcp.callTool('Vercel', 'list_deployments', VERCEL_QUERY, { cache: false });
         deploys = readDeploys(e.payload);
         showStatus();
+        return true;
     }
-    catch { }
+    catch {
+        return false;
+    }
 }
 let pollTimer = 0;
 function goLivePanel() {
@@ -492,10 +496,11 @@ function goLivePanel() {
         c.textContent = 'Sending…';
         const i = 'r' + Date.now().toString(36);
         const a = db.doc('releases/' + i);
-        await readLiveDeploy(); // what is live now, not what was live when this page was opened
+        const fresh = await readLiveDeploy(); // what is live now, not what was live when this page was opened
         try {
-            // the commit that is live now, so the release can stop if someone else changes the site before it is out
-            await a.set({ state: 'asked', items: e, askedAt: new Date().toISOString(), live: deploys?.find(d => d.state === 'ready')?.commit ?? (mirrorInfo.live ? mirrorInfo.commit : '') });
+            // the commit that is live now, so the release can stop if someone else changes the site before it is out;
+            // empty when Vercel did not answer, and then the session reads it from the site itself
+            await a.set({ state: 'asked', items: e, askedAt: new Date().toISOString(), live: fresh && deploys.find(d => d.state === 'ready')?.commit || '' });
         }
         catch {
             n = false;
