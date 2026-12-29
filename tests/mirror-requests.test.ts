@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { requestId, route, newRequest, readRequest, canAsk, card, waitsForOwner, followed, requestOf, noteStatus, wayLine, taskSays, commentSays, oldFlowReset, triggerText, eventFor, type Ask, type State } from '../mirror/requests.ts';
+import { requestId, route, newRequest, readRequest, canAsk, card, startLink, waitsForOwner, followed, requestOf, noteStatus, wayLine, taskSays, commentSays, oldFlowReset, triggerText, eventFor, type Ask, type State } from '../mirror/requests.ts';
 
 const at = new Date('2026-12-25T10:00:00Z');
 const ASKS: Ask[] = ['build', 'change', 'approve', 'discard'];
@@ -86,6 +86,13 @@ test('card: a request the task took and then left silent says so and offers a wa
   assert.equal(card({ ...taken, state: 'ready' }, +at).quiet, false);
 });
 
+test('startLink: an ask the task has not taken can be started by hand, and only with a real task id', () => {
+  const r = { ...readRequest('CR-1', {}), state: 'ready' as const, ask: 'approve' as const };
+  assert.deepEqual(startLink(r, 'trig_x1'), { text: 'Start the builder', href: 'https://claude.ai/code/routines/trig_x1' });
+  assert.equal(startLink({ ...r, ask: '' }, 'trig_x1'), null); // the task has it, or nothing is asked
+  for (const bad of ['', 'x', 'trig_x/../y', 'trig_x?z']) assert.equal(startLink(r, bad), null);
+});
+
 test('waitsForOwner: a request counts on the Make changes button when the owner can decide something', () => {
   const r = (state: State, ask: Ask | '' = '', askAt = '2026-12-25T09:59:00.000Z') => ({ ...readRequest('CR-1', {}), state, ask, askAt });
   assert.deepEqual((['ready', 'failed', 'working', 'approved', 'discarded'] as State[]).map((s) => waitsForOwner(r(s), +at)), [true, true, false, false, false]);
@@ -138,7 +145,7 @@ test('wayLine: a note says which way it goes, or went, when no request card says
 
 test('taskSays and commentSays: Send says which way the notes went and what happens next', () => {
   assert.equal(taskSays(2, 'CR-261225-AAA', true, true), 'Sent 2 to the cloud task as CR-261225-AAA. Its card shows what Claude reports.');
-  assert.match(taskSays(1, 'CR-261225-AAA', true, false), /^Saved 1 as CR-261225-AAA, but the task did not start\. Press Start it again/);
+  assert.match(taskSays(1, 'CR-261225-AAA', true, false), /^Saved 1 as CR-261225-AAA, but the task did not start\. Press Start the builder on its card/);
   assert.match(taskSays(1, 'CR-261225-AAA', false, false), /^Not sent, and your list is safe/);
   assert.equal(commentSays(2, 0), 'Sent 2 to Claude on your computer: a change to this page, or a clip for the site, needs a session there.');
   assert.equal(commentSays(0, 1), 'Sent 1 as a comment, because this page cannot reach the cloud task. Nothing is built until a Claude Code session on your computer takes it up.');

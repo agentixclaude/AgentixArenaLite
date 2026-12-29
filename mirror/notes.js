@@ -4,7 +4,7 @@
 // Since step 3 a note that Send hands to the cloud task belongs to a change request (requests.ts has its rules).
 
 import { cfg } from './config';
-import { card, commentSays, followed, noteStatus, oldFlowReset, readRequest, requestOf, route, taskSays, waitsForOwner, wayLine } from './requests';
+import { card, commentSays, followed, noteStatus, oldFlowReset, readRequest, requestOf, route, startLink, taskSays, waitsForOwner, wayLine } from './requests';
 import { again, ask, send, sendByComment } from './requestflow';
 
 const NOTES_KEY = 'mirror.notes';
@@ -425,7 +425,7 @@ async function decide(e, t, n = '') {
     }
     else if (r.did === 'unstarted') {
         notStarted.add(e.id);
-        say(`Saved, but the task did not start. Press Start it again on the card of ${e.id}.`);
+        say(`Saved, but the task did not start. Press Start the builder on the card of ${e.id}.`);
     }
     else if (r.did === 'unsaved') {
         say('That was not saved. Try again.');
@@ -456,6 +456,10 @@ function requestCard(e) {
     n.append(el('div', { className: 'h' }, el('b', {}, t.title)), el('small', {}, t.status));
     if (notStarted.has(e.id) && startFailures.has(e.id))
         n.append(el('p', {}, `The cloud task did not start. Reason: ${startFailures.get(e.id)}`));
+    const by = startLink(e, cfg.changeTrigger);
+    if (by) {
+        n.append(el('p', {}, el('a', { href: by.href, target: '_blank', rel: 'noopener' }, by.text), ' (its page opens, run it there)'));
+    }
     for (let e of t.lines)
         n.append(el('p', {}, e));
     for (let t of e.notes)
@@ -520,7 +524,7 @@ function requestCard(e) {
                     else {
                         notStarted.add(e.id);
                     }
-                    say(t === 'started' ? `Started the task for ${e.id} again.` : 'The task did not start. Press Copy and paste it to Claude.');
+                    say(t === 'started' ? `Started the task for ${e.id} again.` : 'The task did not start. Press Start the builder, or Copy and paste it to Claude.');
                     refreshPanel?.();
                 });
             }));
