@@ -4,7 +4,7 @@
 // Since step 3 a note that Send hands to the cloud task belongs to a change request (requests.ts has its rules).
 
 import { cfg } from './config';
-import { card, commentSays, followed, noteStatus, oldFlowReset, readRequest, requestOf, route, taskSays, waitsForOwner, wayLine } from './requests';
+import { card, commentSays, followed, noteStatus, oldFlowReset, readRequest, requestOf, route, startLink, taskSays, waitsForOwner, wayLine } from './requests';
 import { again, ask, send, sendByComment } from './requestflow';
 
 const NOTES_KEY = 'mirror.notes';
@@ -22,13 +22,14 @@ let requestWatcher = null;
 let openAsk = null; // the card on which the owner is writing what to change, or confirming a discard: { id, kind, el, text }
 let oldNotesSeen = false;
 let stuckTimer = 0;
+const startFailures = new Map; // why each of them did not start
 const notStarted = new Set; // requests whose task did not start when the page last asked for it
 // a note that belongs to a request follows it; one without keeps its own word
 const reqOf = e => requestOf(e, requestsById, requestsByNote);
 const stateOf = e => noteStatus(e, reqOf(e));
 // this page can reach the cloud task: it has the setting, the database and the connector
 const taskReady = () => !!(cfg.changeTrigger && notesDb && mcpApi);
-const flow = () => ({ db: notesDb, fire: async (e) => mcpApi.callTool('Claude Code Remote', 'fire_trigger', { trigger_id: cfg.changeTrigger, text: e }, { cache: false }), saveNote, mirror: { version: mirrorVersion, commit: mirrorCommit } });
+const flow = () => ({ db: notesDb, fire: async (e) => mcpApi.callTool('Claude Code Remote', 'fire_trigger', { trigger_id: cfg.changeTrigger, text: e }, { cache: false }), saveNote, mirror: { version: mirrorVersion, commit: mirrorCommit }, failed: (id, why) => startFailures.set(id, why) });
 const indexRequests = () => {
     requestsById = new Map(requests.map(e => [e.id, e]));
     requestsByNote = followed(requests);
@@ -424,7 +425,7 @@ async function decide(e, t, n = '') {
     }
     else if (r.did === 'unstarted') {
         notStarted.add(e.id);
-        say(`Saved, but the task did not start. Press Start it again on the card of ${e.id}.`);
+        say(`Saved, but the task did not start. Press Start the builder on the card of ${e.id}.`);
     }
     else if (r.did === 'unsaved') {
         say('That was not saved. Try again.');
@@ -453,6 +454,12 @@ function requestCard(e) {
     const n = el('article', { className: 'rq' });
     n.dataset.r = e.id;
     n.append(el('div', { className: 'h' }, el('b', {}, t.title)), el('small', {}, t.status));
+    if (notStarted.has(e.id) && startFailures.has(e.id))
+        n.append(el('p', {}, `The cloud task did not start. Reason: ${startFailures.get(e.id)}`));
+    const by = startLink(e, cfg.changeTrigger);
+    if (by) {
+        n.append(el('p', {}, el('a', { href: by.href, target: '_blank', rel: 'noopener' }, by.text), ' (its page opens, run it there)'));
+    }
     for (let e of t.lines)
         n.append(el('p', {}, e));
     for (let t of e.notes)
@@ -517,7 +524,7 @@ function requestCard(e) {
                     else {
                         notStarted.add(e.id);
                     }
-                    say(t === 'started' ? `Started the task for ${e.id} again.` : 'The task did not start. Press Copy and paste it to Claude.');
+                    say(t === 'started' ? `Started the task for ${e.id} again.` : 'The task did not start. Press Start the builder, or Copy and paste it to Claude.');
                     refreshPanel?.();
                 });
             }));

@@ -2,6 +2,11 @@
 
 Every change is listed here. More → What's new shows customers only what they can use.
 
+## 0.29.4 · 29 Dec 2026
+
+- Project cards on the Projects page are half as wide, so about twice as many fit in a row. Their buttons wrap when they do not fit side by side (`.pgrid` and `.pcard` in src/styles.css). Built through a change request
+- Backend page: when the cloud task does not start, the request's card and Updates say why, and the card links to the task's own page, where the owner starts it by hand
+
 ## 0.29.3 · 28 Dec 2026
 
 - Project cards: the picture takes the project's own aspect ratio (9:16, 4:5, 1:1 or 16:9) in place of one wide shape for all (`thumbRatio` in src/lib/folders.ts). First change built through a change request

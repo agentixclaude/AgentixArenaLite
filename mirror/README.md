@@ -68,6 +68,9 @@ Claude cloud task with the page's `fire_trigger` call and the text `Agentix_Aren
   result is never written into a note.
 - One Send at a time, and one decision at a time for each request: a second press while the first is on its way does
   nothing. `mirror/requestflow.ts` holds the order of these writes, and `tests/mirror-requestflow.test.ts` pins it.
+- Claude refuses a start from a page when the task was made over its API (seen 29 Dec 2026). So while an ask waits for
+  the task, its card has the link **Start the builder** to the task's own page, where the owner runs it. The task finds
+  the request in the database by itself. The link is made from `changeTrigger` in the page's private values.
 - If the task takes a request and then says nothing for 30 minutes, the card offers Try again and Discard. A run that
   reads its request again and finds another `owner` has been replaced, and stops without writing.
 - The task takes an ask off without carrying it out when it does not fit the state, such as Approve on a request that
