@@ -1,3 +1,5 @@
+<h1 align="center">Agentix Arena</h1>
+
 <p align="center">
   <a href="https://agentix-arena-lite.vercel.app"><img src="docs/readme/banner.jpg" alt="Agentix Arena: raw talking-head in, finished reel out" width="100%"></a>
 </p>
@@ -92,3 +94,13 @@ Forgot the password? Nobody can read the old one. In Vercel open the project →
 **Built with** React 19, TypeScript, Vite, WebCodecs (Mediabunny), Whisper (transformers.js), MediaPipe, three.js and Web Audio. Hosted on Vercel.
 
 <p align="center"><img src="public/brand/emblem.png" width="56" alt=""><br><sub>Made by UGENTIC AI · Soaring Media</sub></p>
+
+
+## More editing tools
+
+- [Arena Hub](https://github.com/agentixclaude/agentix-arena-hub) brings captions, effects, and file imports into Premiere Pro.
+- [Premiere Toolkit](https://github.com/agentixclaude/uai-premiere-panels) covers grading, exports, and Premiere automation.
+
+## Copyright and credits
+
+Copyright © Agentix Arena for its original code, documentation, and artwork. Third-party components and assets retain their respective copyright notices, credits, and license terms.
